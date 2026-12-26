@@ -1,0 +1,336 @@
+import SwiftUI
+import AppKit
+// 使用属性包装器，兼容没有 SwiftUIMacros 的命令行工具链
+typealias ViewState<Value> = SwiftUI.State<Value>
+
+
+extension Color {
+    init(hex: Int) {
+        self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+    static let ink = Color(hex: 0x182536)
+    static let muted = Color(hex: 0x67768A)
+    static let blueButton = Color(hex: 0x2262DC)
+    static let danger = Color(hex: 0xCC394A)
+}
+
+private extension Phase {
+    var tint: Color {
+        switch self {
+        case .running: return Color(hex: 0x087C5B)
+        case .stopped: return .muted
+        case .stopping: return Color(hex: 0xAC650A)
+        case .failed: return .danger
+        }
+    }
+    var dot: Color { self == .running ? Color(hex: 0x0DB684) : self == .stopped ? Color(hex: 0x94A2B3) : tint }
+}
+
+struct ActionStyle: ButtonStyle {
+    var fill: Color?
+    var small = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: small ? 12 : 13, weight: .medium))
+            .foregroundStyle(fill == nil ? Color.ink : .white)
+            .padding(.horizontal, small ? 10 : 15)
+            .frame(height: small ? 32 : 36)
+            .background(fill ?? .white, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(fill == nil ? Color(hex: 0xD9E0EA) : Color.clear))
+            .contentShape(Rectangle())
+            .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.70 : 1)
+    }
+}
+
+struct Dashboard: View {
+    @ObservedObject var list: ServiceList
+    @StateObject private var drag = SidebarDrag()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 39, height: 39)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(launcherName).font(.system(size: 18, weight: .semibold))
+                        Text(productName).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted)
+                    }
+                }
+                .padding(.horizontal, 17).padding(.top, 44)
+                HStack(spacing: 7) {
+                    Text("服务列表").font(.system(size: 13, weight: .medium))
+                    Text("\(list.services.count)").font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Color(hex: 0xE4EAF2), in: Capsule())
+                    Spacer()
+                    Button { list.editingGroup = ServiceGroup() } label: {
+                        Image(systemName: "folder.badge.plus").font(.system(size: 16, weight: .medium))
+                            .frame(width: 30, height: 26).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help("新建分组 (⇧⌘N)").accessibilityLabel("新建分组")
+                    Button { list.editing = ServiceConfig() } label: {
+                        Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+                            .frame(width: 26, height: 26).background(.white, in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0xD7E0EC)))
+                    }.buttonStyle(.plain).help("添加服务 (⌘N)").accessibilityLabel("添加服务").keyboardShortcut("n")
+                }
+                .foregroundStyle(Color.muted).padding(.horizontal, 21).padding(.top, 24).padding(.bottom, 10)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            ForEach(list.groups) { group in
+                                if !group.isUngrouped || list.groups.count > 1 || !list.services.isEmpty {
+                                    GroupSection(group: group, list: list)
+                                }
+                            }
+                        }
+                        .coordinateSpace(name: "serviceList")
+                        .environmentObject(drag).environmentObject(list)
+                        .padding(.horizontal, 12).padding(.bottom, 8)
+                    }
+                    .onChange(of: list.selection) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    Divider()
+                    HStack {
+                        Circle().fill(list.active.isEmpty ? Phase.stopped.dot : Phase.running.dot).frame(width: 7, height: 7)
+                        Text("\(list.active.count) / \(list.services.count) 运行中")
+                            .font(.system(size: 12)).foregroundStyle(Color.muted)
+                    }
+                    HStack(spacing: 8) {
+                        Button { list.startAll() } label: {
+                            HStack(spacing: 5) { Image(systemName: "play.fill"); Text("全部启动") }.frame(maxWidth: .infinity)
+                        }.disabled(list.active.count == list.services.count)
+                        Button { list.stopAll() } label: {
+                            HStack(spacing: 5) { Image(systemName: "stop.fill"); Text("全部停止") }.frame(maxWidth: .infinity)
+                        }.disabled(list.active.isEmpty && !list.hasLaunches)
+                    }.buttonStyle(ActionStyle(small: true))
+                }.padding(.horizontal, 18).padding(.bottom, 22)
+            }
+            .frame(width: 302)
+            .background(Color(hex: 0xF2F5FA))
+            Rectangle().fill(Color(hex: 0xDFE6F0)).frame(width: 1)
+            if let service = list.current {
+                ServiceDetail(service: service, list: list).id(service.id)
+            } else {
+                VStack(spacing: 14) {
+                    Image(systemName: "folder.badge.plus").font(.system(size: 34, weight: .medium))
+                        .foregroundStyle(Color.blueButton).frame(width: 80, height: 80)
+                        .background(Color(hex: 0xEBF2FF), in: RoundedRectangle(cornerRadius: 22))
+                    Text("添加第一个服务").font(.system(size: 22, weight: .semibold)).padding(.top, 6)
+                    Text("选择项目目录，填写启动命令。不同项目的服务可以同时运行。")
+                        .font(.system(size: 14)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                    Button { list.editing = ServiceConfig() } label: {
+                        Label("添加服务", systemImage: "plus")
+                    }.buttonStyle(ActionStyle(fill: .blueButton)).padding(.top, 8)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 940, minHeight: 560)
+        .background(.white)
+        .foregroundStyle(Color.ink)
+        .ignoresSafeArea()
+        .disabled(list.quitting)
+        .sheet(item: $list.editing) { config in ServiceEditor(list: list, draft: config) }
+        .sheet(item: $list.editingGroup) { group in GroupEditor(list: list, draft: group) }
+        .alert("操作未完成", isPresented: Binding(get: { list.message != nil }, set: { if !$0 { list.message = nil } })) {
+            Button("知道了") { list.message = nil }
+        } message: { Text(list.message ?? "") }
+    }
+}
+
+struct ServiceRow: View {
+    @ObservedObject var service: Service
+    @ObservedObject var list: ServiceList
+    let selected: Bool
+    @ViewState private var hovered = false
+    private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
+    private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
+    private var status: String {
+        if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
+        if waiting { return "等待就绪" }
+        if service.ready { return "已就绪" }
+        if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) { return "排队中" }
+        return service.phase.rawValue
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            DragGrip(item: .service(service.id)).padding(.leading, 6)
+            Button { list.selection = service.id } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(service.config.name).font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(selected ? Color(hex: 0x194AAC) : .ink)
+                            .lineLimit(1).truncationMode(.middle)
+                        HStack(spacing: 6) {
+                            Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
+                                .frame(width: 7, height: 7)
+                            Text(status).font(.system(size: 11))
+                                .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
+                            if let port = service.address?.port {
+                                Text("·  " + String(port)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color.muted)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }.padding(.leading, 6).frame(height: 53).contentShape(Rectangle())
+            }.help("\(service.config.name)\n\(service.config.directory)\n\(service.config.command)")
+            Button {
+                list.selection = service.id
+                list.toggle(service)
+            } label: {
+                Image(systemName: service.active ? "stop.fill" : "play.fill")
+                    .font(.system(size: 11)).foregroundStyle(service.active ? .danger : Color.blueButton)
+                    .frame(width: 28, height: 28).background(.white.opacity(selected || hovered ? 0.94 : 0.50), in: Circle())
+            }
+            .padding(.trailing, 10).disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
+            .help((service.active ? "停止 " : "启动 ") + service.config.name)
+            .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
+        }
+        .buttonStyle(.plain)
+        .background(selected ? Color(hex: 0xDEEAFF) : hovered ? Color(hex: 0xE9EEF5) : .clear,
+                    in: RoundedRectangle(cornerRadius: 11))
+        .onHover { hovered = $0 }
+        .contextMenu {
+            Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
+            ServiceMoveMenu(service: service, list: list)
+            Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
+        }
+    }
+}
+
+private struct ServiceDetail: View {
+    @ObservedObject var service: Service
+    @ObservedObject var list: ServiceList
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Text(service.config.name).font(.system(size: 24, weight: .semibold)).lineLimit(1)
+                    .truncationMode(.middle).help(service.config.name)
+                HStack(spacing: 6) {
+                    Circle().fill(service.phase.dot).frame(width: 7, height: 7)
+                    Text(service.ready ? "已就绪" : service.phase.rawValue).font(.system(size: 12, weight: .medium))
+                }.foregroundStyle(service.phase.tint).padding(.vertical, 5).padding(.horizontal, 10)
+                    .background(service.phase.tint.opacity(0.10), in: Capsule()).fixedSize()
+                Spacer(minLength: 4)
+                Button { list.editing = service.config } label: {
+                    Image(systemName: "pencil").font(.system(size: 15))
+                }.buttonStyle(ActionStyle()).disabled(service.active)
+                    .help(service.active ? "停止后可编辑" : "编辑或移除服务").accessibilityLabel("编辑服务")
+                Button { service.stop(restart: true) } label: {
+                    HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text("重启") }
+                }.buttonStyle(ActionStyle()).disabled(service.phase != .running || list.launch(in: service.config.groupKey) != nil).fixedSize()
+                Button {
+                    list.toggle(service)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: service.active ? "stop.fill" : "play.fill").font(.system(size: 12))
+                        Text(service.active ? "停止服务" : "启动服务")
+                    }
+                }
+                .fixedSize().buttonStyle(ActionStyle(fill: service.active ? .danger : .blueButton))
+                .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil)).keyboardShortcut("r").help("启动或停止当前服务 (⌘R)")
+            }
+            HStack(spacing: 16) {
+                Button {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true))
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "folder")
+                        Text((service.config.directory as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                .foregroundStyle(Color.muted).help("在访达中打开 \(service.config.directory)")
+                Spacer(minLength: 0)
+                if let url = service.address {
+                    Button { NSWorkspace.shared.open(url) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.right.square")
+                            Text(url.absoluteString).lineLimit(1).truncationMode(.tail)
+                        }
+                    }.foregroundStyle(Color.blueButton).help("在浏览器中打开 \(url.absoluteString)")
+                }
+            }.buttonStyle(.plain).font(.system(size: 13)).padding(.top, 12)
+            Console(service: service).padding(.top, 23)
+        }.padding(.top, 45).padding(.bottom, 24).padding(.horizontal, 26)
+    }
+}
+
+private struct ServiceEditor: View {
+    @ObservedObject var list: ServiceList
+    @ViewState var draft: ServiceConfig
+    @ViewState private var error: String?
+    @ViewState private var confirm = false
+    private var existing: Bool { list.services.contains { $0.id == draft.id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(existing ? "编辑服务" : "添加服务").font(.system(size: 21, weight: .semibold))
+            VStack(alignment: .leading, spacing: 7) {
+                Text("服务名称")
+                TextField("例如：商城后台", text: $draft.name)
+            }
+            Picker("所属分组", selection: $draft.groupID) {
+                ForEach(list.groups) { group in
+                    Text(group.name).tag(group.isUngrouped ? nil as UUID? : Optional(group.id))
+                }
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text("项目目录")
+                HStack {
+                    TextField("选择项目文件夹", text: $draft.directory)
+                    Button("选择…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.allowsMultipleSelection = false
+                        panel.prompt = "选择目录"
+                        if !draft.directory.isEmpty { panel.directoryURL = URL(fileURLWithPath: draft.directory) }
+                        if panel.runModal() == .OK, let url = panel.url {
+                            draft.directory = url.path
+                            if draft.name.isEmpty { draft.name = url.lastPathComponent }
+                        }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text("启动命令")
+                HStack {
+                    TextField("输入启动命令", text: $draft.command).font(.system(size: 14, design: .monospaced))
+                    Menu("常用命令") {
+                        ForEach(ServiceConfig.commonCommands, id: \.self) { command in
+                            Button(command) { draft.command = command }
+                        }
+                    }.fixedSize()
+                }
+                Text("可自行输入命令和参数。请使用可信的前台命令，服务将在项目目录下通过 zsh 启动。")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ReadinessEditor(draft: $draft)
+            if let error { Text(error).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                if existing {
+                    Button("移除服务", role: .destructive) { confirm = true }.foregroundStyle(Color.danger)
+                }
+                Spacer()
+                Button("取消") { list.editing = nil }.keyboardShortcut(.cancelAction)
+                Button(existing ? "保存" : "添加") {
+                    do { try list.save(draft) } catch { self.error = error.localizedDescription }
+                }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .textFieldStyle(.roundedBorder).controlSize(.large)
+        .padding(24).frame(width: 506)
+        .alert("移除这个服务？", isPresented: $confirm) {
+            Button("移除", role: .destructive) {
+                do { try list.remove(draft.id) } catch { self.error = error.localizedDescription }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("只从启动器中移除，项目文件会保留。") }
+    }
+}

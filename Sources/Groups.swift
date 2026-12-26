@@ -1,0 +1,162 @@
+import SwiftUI
+
+struct GroupSection: View {
+    let group: ServiceGroup
+    @ObservedObject var list: ServiceList
+
+    private var members: [Service] { list.members(of: group.id) }
+    private var active: Int { members.filter(\.active).count }
+    private var run: GroupLaunch? { list.launch(in: group.id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            header.modifier(DropMarker(item: .group(group.id)))
+            if let run { progress(run) }
+            if !group.collapsed {
+                if members.isEmpty {
+                    Button {
+                        list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
+                    } label: {
+                        Label("添加服务或拖入此组", systemImage: "plus")
+                            .font(.system(size: 12)).foregroundStyle(Color.muted)
+                            .frame(maxWidth: .infinity).frame(height: 38)
+                            .background(RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(Color(hex: 0xCDD7E7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(DropMarker(item: .empty(group.id)))
+                }
+                ForEach(members) { service in
+                    ServiceRow(service: service, list: list, selected: list.selection == service.id)
+                        .modifier(DropMarker(item: .service(service.id)))
+                        .id(service.id)
+                }
+            }
+        }.modifier(DropMarker(item: .section(group.id)))
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 5) {
+                if !group.isUngrouped { DragGrip(item: .group(group.id)) }
+                Button { list.perform { try list.toggleFold(group.id) } } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: group.collapsed ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 10, weight: .bold)).frame(width: 12)
+                        Image(systemName: group.isUngrouped ? "tray" : "folder.fill").foregroundStyle(Color.blueButton)
+                        Text(group.name).lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: 14, weight: .semibold))
+                        Spacer(minLength: 0)
+                        Text("\(active)/\(members.count)").font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(Color.muted)
+                    }.frame(height: 30).contentShape(Rectangle())
+                }.help("\(group.name) · \(active) 个服务运行中")
+                Menu {
+                    Button("添加服务…") {
+                        list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
+                    }.disabled(run != nil)
+                    Button("分组设置…") { list.editingGroup = group }.disabled(run != nil)
+                    if let index = list.groups.firstIndex(where: { $0.id == group.id }), !group.isUngrouped {
+                        Divider()
+                        Button("分组上移") {
+                            list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index - 1].id, after: false) }
+                        }.disabled(index == 0)
+                        Button("分组下移") {
+                            list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index + 1].id, after: true) }
+                        }.disabled(index + 2 >= list.groups.count)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 26, height: 24).contentShape(Rectangle())
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("分组操作")
+                    .accessibilityLabel("\(group.name)分组操作")
+            }
+            HStack(spacing: 6) {
+                Button { list.editingGroup = group } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: group.mode == .sequential ? "list.number" : "bolt.fill")
+                        Text(group.mode.title)
+                        if group.mode == .sequential { Text(String(group.timeout) + "s") }
+                    }.font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted)
+                }.disabled(run != nil).help("分组设置")
+                Spacer(minLength: 0)
+                action("启动本组", "play.fill", .blueButton, members.isEmpty || run != nil || active == members.count) {
+                    list.startGroup(group.id)
+                }
+                action("重启本组", "arrow.clockwise", .ink, members.isEmpty || run != nil || active == 0) {
+                    list.startGroup(group.id, restart: true)
+                }
+                action("停止本组", "stop.fill", .danger, active == 0 && run == nil) {
+                    list.stopGroup(group.id)
+                }
+            }.padding(.leading, 4)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(Color(hex: 0xE5EBF5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func action(_ title: String, _ symbol: String, _ color: Color, _ disabled: Bool,
+                        _ handler: @escaping () -> Void) -> some View {
+        Button(action: handler) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(color).frame(width: 28, height: 25)
+                .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 7))
+        }.disabled(disabled).opacity(disabled ? 0.45 : 1).help(title).accessibilityLabel(title + " " + group.name)
+    }
+
+    @ViewBuilder
+    private func progress(_ run: GroupLaunch) -> some View {
+        if let service = run.current {
+            VStack(alignment: .leading, spacing: 7) {
+                Button { list.selection = service.id } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: run.failure == nil ? "hourglass" : "exclamationmark.triangle.fill")
+                        Text(run.restarting ? "正在停止旧进程" : "\(run.index + 1)/\(run.members.count)  \(service.config.name)")
+                            .lineLimit(1).truncationMode(.middle)
+                    }.font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(run.failure == nil ? Color.blueButton : Color.danger)
+                }.buttonStyle(.plain).help("查看当前服务日志")
+                if let reason = run.failure {
+                    Text(reason).font(.system(size: 12)).foregroundStyle(Color.danger)
+                } else if !run.restarting {
+                    Text("等待就绪 · " + (service.config.readiness ?? Readiness()).kind.title)
+                        .font(.system(size: 11)).foregroundStyle(Color.muted)
+                }
+                HStack(spacing: 6) {
+                    if run.failure != nil {
+                        Button("重试") { list.resume(group.id, skipping: false) }
+                            .help("进程还在运行时重新检查，否则重新启动当前服务")
+                        Button("跳过") { list.resume(group.id, skipping: true) }
+                    }
+                    Button("取消后续启动") { list.cancelLaunch(group.id) }
+                }.controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 9))
+        }
+    }
+}
+
+struct ServiceMoveMenu: View {
+    let service: Service
+    let list: ServiceList
+    var body: some View {
+        let id = service.config.groupKey
+        let members = list.members(of: id)
+        if let index = members.firstIndex(where: { $0.id == service.id }) {
+            Button("上移") {
+                list.perform { try list.moveService(service.id, to: id, relativeTo: members[index - 1].id) }
+            }.disabled(index == 0)
+            Button("下移") {
+                list.perform { try list.moveService(service.id, to: id, relativeTo: members[index + 1].id, after: true) }
+            }.disabled(index + 1 == members.count)
+        }
+        if list.groups.count > 1 {
+            Menu("移到分组") {
+                ForEach(list.groups.filter { $0.id != id }) { group in
+                    Button(group.name) { list.perform { try list.moveService(service.id, to: group.id) } }
+                }
+            }
+        }
+    }
+}

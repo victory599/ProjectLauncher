@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.projectlauncher</string>
+    <key>CFBundleName</key><string>Project Launcher</string>
+    <key>CFBundleDisplayName</key><string>项目启动器</string>
+    <key>CFBundleExecutable</key><string>ProjectLauncher</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>在你选择的项目目录运行开发命令并读取本地依赖。</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
