@@ -1,5 +1,7 @@
 # Project Launcher（项目启动器）
 
+[![简体中文](./.github/badges/zh-CN.svg)](./README.md) [![English](./.github/badges/en.svg)](./README.en.md)
+
 一款 macOS 本地开发工具。在一个窗口中按项目管理前端、Java 和其他命令行服务，支持分组启停、顺序启动和查看实时输出。首次打开时列表为空，重新打开时会载入已保存的服务，所有服务都需要手动启动。
 
 ## 添加服务
