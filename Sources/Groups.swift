@@ -3,9 +3,11 @@ import SwiftUI
 struct GroupSection: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
+    @ViewState private var clearedRecently = false
 
     private var members: [Service] { list.members(of: group.id) }
     private var active: Int { members.filter(\.active).count }
+    private var hasLogs: Bool { list.hasLogs(in: group.id) }
     private var run: GroupLaunch? { list.launch(in: group.id) }
 
     var body: some View {
@@ -56,6 +58,7 @@ struct GroupSection: View {
                         list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
                     }.disabled(run != nil)
                     Button("分组设置…") { list.editingGroup = group }.disabled(run != nil)
+                    Button("清空本组日志") { clearLogs() }.disabled(!hasLogs)
                     if let index = list.groups.firstIndex(where: { $0.id == group.id }), !group.isUngrouped {
                         Divider()
                         Button("分组上移") {
@@ -88,11 +91,25 @@ struct GroupSection: View {
                 action("停止本组", "stop.fill", .danger, active == 0 && run == nil) {
                     list.stopGroup(group.id)
                 }
+                action(clearedRecently ? "已清空本组日志" : "清空本组日志",
+                       clearedRecently ? "checkmark" : "eraser",
+                       clearedRecently ? Color(hex: 0x087C5B) : .muted,
+                       !hasLogs && !clearedRecently) {
+                    clearLogs()
+                }
             }.padding(.leading, 4)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(Color(hex: 0xE5EBF5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func clearLogs() {
+        list.clearGroupLogs(group.id)
+        clearedRecently = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            clearedRecently = false
+        }
     }
 
     private func action(_ title: String, _ symbol: String, _ color: Color, _ disabled: Bool,

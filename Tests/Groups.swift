@@ -39,6 +39,9 @@ func testGroups(_ folder: URL) throws {
     try require(other.active && first.active && !second.active, "groups should progress independently")
     let otherPid = other.pid
     try require(waitFor(list) { first.ready && second.ready && !list.hasLaunches }, "serial split keyword")
+    try require(list.hasLogs(in: a.id) && list.hasLogs(in: b.id), "group logs expected")
+    list.clearGroupLogs(a.id)
+    try require(!list.hasLogs(in: a.id) && first.log.isEmpty && second.log.isEmpty && list.hasLogs(in: b.id), "clear group logs")
     let pid = first.pid
     list.startGroup(a.id)
     try require(pid == first.pid && !list.hasLaunches, "ready service started twice")

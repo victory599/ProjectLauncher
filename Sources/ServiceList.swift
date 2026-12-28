@@ -66,6 +66,8 @@ final class ServiceList: ObservableObject {
     }
 
     func members(of id: UUID) -> [Service] { services.filter { $0.config.groupKey == id } }
+    func hasLogs(in id: UUID) -> Bool { members(of: id).contains { !$0.log.isEmpty } }
+    func clearGroupLogs(_ id: UUID) { members(of: id).forEach { $0.clear() } }
     func launch(in id: UUID) -> GroupLaunch? { runs[id] }
     private var config: LauncherConfig { LauncherConfig(groups: groups, services: services.map(\.config)) }
 
@@ -77,8 +79,11 @@ final class ServiceList: ObservableObject {
             if service.config != entry { service.config = entry }
             return service
         }
-        observers = services.map { service in
-            service.$phase.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        observers = services.flatMap { service in
+            [
+                service.$phase.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() },
+                service.$log.map(\.isEmpty).removeDuplicates().dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+            ]
         }
     }
 
