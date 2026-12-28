@@ -330,6 +330,7 @@ struct ServiceRow: View {
     @ViewState private var deleteHovered = false
     private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
+    private var canToggle: Bool { service.phase != .stopping && (service.active || run == nil) }
     private var canDelete: Bool { !service.active && run == nil }
     private var canRestart: Bool { service.phase == .running && run == nil }
     private var isBeingDragged: Bool { drag.activeItem == .service(service.id) }
@@ -383,7 +384,6 @@ struct ServiceRow: View {
                     .help("\(service.config.name)\n\(service.config.directory)\n\(service.config.command)")
                 }
                 .trackDragArea(.service(service.id))
-                let canToggle = service.phase != .stopping && (service.active || list.launch(in: service.config.groupKey) == nil)
                 Button {
                     list.selection = service.id
                     list.toggle(service)
@@ -441,13 +441,20 @@ struct ServiceRow: View {
                 .strokeBorder(selected ? Color(hex: 0xBDD5FA) : .clear, lineWidth: 1))
             .onHover { hovered = $0 }
             .contextMenu {
+                Button(service.active ? "停止服务" : "启动服务") {
+                    list.selection = service.id
+                    list.toggle(service)
+                }.disabled(!canToggle)
                 Button("重启服务") {
                     list.selection = service.id
                     service.stop(restart: true)
                 }.disabled(!canRestart)
+                Button("清空日志") { service.clear() }.disabled(service.log.isEmpty)
+                Divider()
                 Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
-                ServiceMoveMenu(service: service, list: list)
                 Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
+                Divider()
+                ServiceMoveMenu(service: service, list: list)
                 Divider()
                 Button("移除服务…", role: .destructive) { list.deleting = service.config }.disabled(!canDelete)
             }
@@ -471,17 +478,6 @@ private struct ServiceDetail: View {
                 }.foregroundStyle(service.phase.tint).padding(.vertical, 5).padding(.horizontal, 10)
                     .background(service.phase.tint.opacity(0.10), in: Capsule()).fixedSize()
                 Spacer(minLength: 4)
-                Button { list.editing = service.config } label: {
-                    Image(systemName: "pencil").font(.system(size: 15))
-                }.buttonStyle(ActionStyle()).disabled(service.active)
-                    .help(service.active ? "停止后可编辑" : "编辑服务").accessibilityLabel("编辑服务")
-                Button { list.deleting = service.config } label: {
-                    Image(systemName: "trash").font(.system(size: 14))
-                }.buttonStyle(ActionStyle(tint: .danger)).disabled(!canDelete)
-                    .help(service.active ? "停止后可移除" : "移除服务").accessibilityLabel("移除服务")
-                Button { service.stop(restart: true) } label: {
-                    HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text("重启") }
-                }.buttonStyle(ActionStyle()).disabled(service.phase != .running || list.launch(in: service.config.groupKey) != nil).fixedSize()
                 Button {
                     list.toggle(service)
                 } label: {
@@ -492,6 +488,19 @@ private struct ServiceDetail: View {
                 }
                 .fixedSize().buttonStyle(ActionStyle(fill: service.active ? .danger : .blueButton))
                 .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil)).keyboardShortcut("r").help("启动或停止当前服务 (⌘R)")
+                Button { service.stop(restart: true) } label: {
+                    HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text("重启") }
+                }.buttonStyle(ActionStyle()).disabled(service.phase != .running || list.launch(in: service.config.groupKey) != nil).fixedSize()
+                    .help(service.phase == .running ? "重启当前服务" : "运行中可重启")
+                Rectangle().fill(Color(hex: 0xDCE3EE)).frame(width: 1, height: 20).padding(.horizontal, 2)
+                Button { list.editing = service.config } label: {
+                    Image(systemName: "pencil").font(.system(size: 15))
+                }.buttonStyle(ActionStyle()).disabled(service.active)
+                    .help(service.active ? "停止后可编辑" : "编辑服务").accessibilityLabel("编辑服务")
+                Button { list.deleting = service.config } label: {
+                    Image(systemName: "trash").font(.system(size: 14))
+                }.buttonStyle(ActionStyle(tint: .danger)).disabled(!canDelete)
+                    .help(service.active ? "停止后可移除" : "移除服务").accessibilityLabel("移除服务")
             }
             HStack(spacing: 14) {
                 if let group {
@@ -909,7 +918,7 @@ private struct CollapsedSidebarRail: View {
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(visibleGroups) { group in
-                        CollapsedGroupTile(group: group, list: list)
+                        CollapsedGroupTile(group: group, list: list, onExpandSidebar: expand)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -972,6 +981,7 @@ private struct CollapsedSidebarRail: View {
 private struct CollapsedGroupTile: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
+    let onExpandSidebar: () -> Void
     @ViewState private var hovered = false
 
     private var members: [Service] { list.members(of: group.id) }
@@ -1056,14 +1066,7 @@ private struct CollapsedGroupTile: View {
         .shadow(color: Color.ink.opacity(0.045), radius: 2.5, x: 0, y: 1)
         .onHover { hovered = $0 }
         .contextMenu {
-            Button("启动本组") { list.startGroup(group.id) }
-                .disabled(members.isEmpty || run != nil || active == members.count)
-            Button("重启本组") { list.startGroup(group.id, restart: true) }
-                .disabled(members.isEmpty || run != nil || active == 0)
-            Button("停止本组") { list.stopGroup(group.id) }
-                .disabled(active == 0 && run == nil)
-            Button("清空本组日志") { list.clearGroupLogs(group.id) }
-                .disabled(!list.hasLogs(in: group.id))
+            GroupMenuContent(group: group, list: list, onExpandSidebar: onExpandSidebar)
         }
     }
 

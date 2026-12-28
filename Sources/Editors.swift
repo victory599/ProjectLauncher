@@ -12,7 +12,7 @@ struct GroupEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(existing ? "分组设置" : "新建分组").font(.system(size: 21, weight: .semibold))
+            Text(existing ? "编辑分组" : "新建分组").font(.system(size: 21, weight: .semibold))
             VStack(alignment: .leading, spacing: 7) {
                 Text("分组名称")
                     .foregroundStyle(draft.isUngrouped ? .secondary : .primary)

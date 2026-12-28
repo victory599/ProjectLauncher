@@ -95,6 +95,7 @@ struct Console: View {
                     Text("PID \(String(pid))").font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(hex: 0x94A3B8))
                 }
                 Spacer()
+                let hasLog = !service.log.isEmpty
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(service.log, forType: .string)
@@ -102,11 +103,11 @@ struct Console: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
                     Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
-                }.pointerCursor().help("复制全部输出")
+                }.pointerCursor(hasLog).disabled(!hasLog).opacity(hasLog || copied ? 1 : 0.42).help("复制全部输出")
                 Rectangle().fill(.white.opacity(0.15)).frame(width: 1, height: 13)
                 Button { service.clear() } label: {
-                    Label("清空", systemImage: "trash")
-                }.pointerCursor().help("清空当前服务的输出")
+                    Label("清空日志", systemImage: "eraser")
+                }.pointerCursor(hasLog).disabled(!hasLog).opacity(hasLog ? 1 : 0.42).help("清空当前服务的输出")
             }
             .buttonStyle(.plain).font(.system(size: 12))
             .foregroundStyle(Color(hex: 0xD4DFEC))

@@ -143,31 +143,14 @@ struct GroupSection: View {
                 .accessibilityLabel("向" + group.name + "添加服务")
 
                 Menu {
-                    Button("添加服务…") {
-                        list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
-                    }.disabled(run != nil)
-                    Button("分组设置…") { list.editingGroup = group }.disabled(run != nil)
-                    Button("清空本组日志") { clearLogs() }.disabled(!hasLogs)
-                    if let index = list.groups.firstIndex(where: { $0.id == group.id }), !group.isUngrouped {
-                        Divider()
-                        Button("分组上移") {
-                            list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index - 1].id, after: false) }
-                        }.disabled(index == 0)
-                        Button("分组下移") {
-                            list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index + 1].id, after: true) }
-                        }.disabled(index + 2 >= list.groups.count)
-                        Divider()
-                        Button("删除分组…", role: .destructive) {
-                            list.deletingGroup = group
-                        }.disabled(!canDelete)
-                    }
+                    GroupMenuContent(group: group, list: list, onClearLogs: clearLogs)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.muted)
                         .frame(width: 24, height: 24).contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().pointerCursor().help("分组操作")
-                    .accessibilityLabel("\(group.name)分组操作")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().pointerCursor().help("更多分组操作")
+                    .accessibilityLabel("\(group.name)更多分组操作")
             }
 
             HStack(spacing: 5) {
@@ -182,7 +165,7 @@ struct GroupSection: View {
                     .foregroundStyle(Color.muted)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Color.white.opacity(0.72), in: Capsule())
-                }.pointerCursor(run == nil).disabled(run != nil).help("分组设置")
+                }.pointerCursor(run == nil).disabled(run != nil).help("编辑分组")
                 Spacer(minLength: 0)
                 if isCollapsedDropTarget {
                     Label("松开移入", systemImage: "arrow.down.to.line")
@@ -214,17 +197,7 @@ struct GroupSection: View {
         .background(group.isUngrouped ? Color(hex: 0xEEF1F5) : Color(hex: 0xE8EFFA))
         .onHover { headerHovered = $0 }
         .contextMenu {
-            Button("添加服务…") {
-                list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
-            }.disabled(run != nil)
-            Button("分组设置…") { list.editingGroup = group }.disabled(run != nil)
-            Button("清空本组日志") { clearLogs() }.disabled(!hasLogs)
-            if !group.isUngrouped {
-                Divider()
-                Button("删除分组…", role: .destructive) {
-                    list.deletingGroup = group
-                }.disabled(!canDelete)
-            }
+            GroupMenuContent(group: group, list: list, onClearLogs: clearLogs)
         }
     }
 
@@ -326,6 +299,57 @@ struct GroupDragPreviewCard: View {
         .background(Color(hex: 0xEEF4FF), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.blueButton, lineWidth: 1.5))
         .shadow(color: Color.ink.opacity(0.18), radius: 12, x: 0, y: 6)
+    }
+}
+
+struct GroupMenuContent: View {
+    let group: ServiceGroup
+    @ObservedObject var list: ServiceList
+    var onClearLogs: (() -> Void)?
+    var onExpandSidebar: (() -> Void)?
+
+    private var members: [Service] { list.members(of: group.id) }
+    private var active: Int { members.filter(\.active).count }
+    private var hasLogs: Bool { list.hasLogs(in: group.id) }
+    private var run: GroupLaunch? { list.launch(in: group.id) }
+    private var canDelete: Bool { !group.isUngrouped && run == nil && active == 0 }
+
+    var body: some View {
+        Button("启动本组") { list.startGroup(group.id) }
+            .disabled(members.isEmpty || run != nil || active == members.count)
+        Button("重启本组") { list.startGroup(group.id, restart: true) }
+            .disabled(members.isEmpty || run != nil || active == 0)
+        Button("停止本组") { list.stopGroup(group.id) }
+            .disabled(active == 0 && run == nil)
+        Button("清空本组日志") {
+            if let onClearLogs { onClearLogs() } else { list.clearGroupLogs(group.id) }
+        }.disabled(!hasLogs)
+
+        Divider()
+
+        Button("添加服务…") {
+            list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
+        }.disabled(run != nil)
+        Button("编辑分组…") { list.editingGroup = group }.disabled(run != nil)
+
+        if let index = list.groups.firstIndex(where: { $0.id == group.id }), !group.isUngrouped {
+            Divider()
+            Button("上移") {
+                list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index - 1].id, after: false) }
+            }.disabled(index == 0)
+            Button("下移") {
+                list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index + 1].id, after: true) }
+            }.disabled(index + 2 >= list.groups.count)
+            Divider()
+            Button("删除分组…", role: .destructive) {
+                list.deletingGroup = group
+            }.disabled(!canDelete)
+        }
+
+        if let onExpandSidebar {
+            Divider()
+            Button("展开侧边栏", action: onExpandSidebar)
+        }
     }
 }
 
