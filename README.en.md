@@ -2,101 +2,98 @@
 
 [![简体中文](./.github/badges/zh-CN.svg)](./README.md) [![English](./.github/badges/en.svg)](./README.en.md)
 
-Project Launcher is a macOS app for running local development services in one window. Group frontend dev servers, Java applications, and other command-line services by project, start them together or in sequence, and follow the output of each process.
+A native macOS app for managing local development services in one window (SwiftUI + AppKit, zero third-party runtime dependencies). Organize frontend dev servers, Java apps, and CLI services by group with sequential startup, isolated logs, and a collapsible sidebar.
 
-The first time you open the app, the service list is empty. On subsequent launches, the app restores your list and waits for you to start the services.
+> Note: The UI is in Simplified Chinese. Key Chinese labels are included below for reference.
 
-The interface is in Simplified Chinese. This guide includes the Chinese labels for key controls.
+## Highlights
 
-## Add a service
+- **Frontend & Java ready**: Pick a project folder or directly select a `.jar` file to auto-detect `java -jar`, Maven, Gradle, or pnpm/npm/yarn/bun commands.
+- **Grouped cards & smooth drag-and-drop**: Live animated reordering within and across groups, plus one-click group start, restart, stop, and log clearing.
+- **Sequential startup & readiness checks**: Launch groups concurrently or sequentially with HTTP, TCP port, log keyword, or auto-detected readiness checks, with pause/retry/skip on failure.
+- **Flexible sidebar**: Drag the split divider to resize freely, or collapse (`⌘\`) into a compact rail showing group initials and one-click start/stop toggles.
+- **Per-service terminal**: Isolated stdout/stderr console with ready/error highlighting, copy, clear, auto-scroll, and clickable local URLs.
 
-1. Click **Add Service** (添加服务) or the **+** button in the sidebar, or press **⌘N**.
-2. Choose a group and select the directory where the command should run. If you leave the name blank, choosing a folder fills in its name. You can change it to make the service easier to identify.
-3. Enter the full startup command in **启动命令**. The default is `pnpm dev`. You can also pick a command from **常用命令** and add your own arguments.
-4. Click **Add** (添加) to save the service, then click the play button beside its name to start it.
+## Quick Start
 
-Each service has its own working directory and command. For example, a local shop project might use these four entries.
-
-| Service | Working directory | Startup command |
-| --- | --- | --- |
-| Local API | `~/Projects/shop/api` | `java -jar server.jar` |
-| Admin dashboard | `~/Projects/shop/admin` | `pnpm dev` |
-| Admin preview | `~/Projects/shop/admin` | `pnpm run preview --port 4174` |
-| Documentation | `~/Projects/docs` | `npm run dev -- --port 4000` |
-
-Give each service a unique name. You can run different commands in the same directory. If two services run at the same time, make sure they listen on different ports.
-
-## Organize groups and services
-
-- Click the folder icon with a plus sign in the sidebar or press **⇧⌘N** to create a group. Click the group name to collapse or expand it. The count shows how many services are running out of the group total.
-- Click the startup mode under the group name or choose **… → 分组设置** to rename the group, change its startup mode, or set a timeout. Deleting a group moves its services to **Ungrouped** (未分组) at the bottom of the list. Running processes and their logs stay intact.
-- Drag the six-dot handle to reorder groups or services. Drop a service above or below another service to set its position, or onto a group header to append it to that group. You can also right-click a service and choose **Move Up** (上移), **Move Down** (下移), or **Move to Group** (移到分组).
-- The app saves the order, group membership, and collapsed state automatically. Moving a service leaves its project files and running process untouched. To change a group’s membership or order during sequential startup, cancel the remaining startup steps first.
-
-## Start a group
-
-The three controls in a group header, from left to right, start, restart, and stop the group. Restart waits for the group’s existing processes to exit before starting the services again. Groups run independently. **Start All** (全部启动) respects each group’s startup mode.
-
-| Mode | Best for | Behavior |
-| --- | --- | --- |
-| Concurrent (异步启动, default) | Independent services | Launches commands in list order without waiting for readiness. Skips running services and continues if one fails. |
-| Sequential (顺序启动) | Services with dependencies | Waits for each service to become ready. Skips services already marked ready and checks existing processes without starting duplicates. The timeout defaults to 60 seconds per service and can be set from 1 to 3,600 seconds. |
-
-Choose a readiness check when adding or editing a service. Checks run only during sequential startup and stop once the service is ready.
-
-| Readiness check | What counts as ready |
-| --- | --- |
-| Detect local URL (自动识别本地地址, default) | The app finds a local URL in the output and receives a 2xx or 3xx response to a `HEAD` request at the root path. |
-| HTTP health check (HTTP 健康检查) | A `GET` request to the specified local HTTP or HTTPS endpoint returns 2xx or 3xx. The app does not follow redirects. |
-| Local port (本机端口) | The specified local TCP port accepts a connection. Make sure another process is not already listening on that port. |
-| Log keyword (日志关键字) | The output of the current process contains the exact, case-sensitive text. This works well for Java services with a distinct startup message. |
-| Process uptime (进程持续运行) | The process stays alive for one second. Use this only when you do not need to verify that the service can handle requests. |
-
-For example, to start a Java API before an admin dashboard, drag the API above the dashboard. Set the API’s readiness check to its local health endpoint or a keyword from its startup log. Keep automatic URL detection for the dashboard and select sequential startup for the group.
-
-If a service exits before it is ready or the check times out, the group pauses. Earlier services keep running, and a timeout leaves the current process running too. Click the service name in the progress panel to inspect its logs.
-
-- **Retry** (重试) checks the running process again or starts it again if it has exited.
-- **Skip** (跳过) moves on to the next service. **Cancel Remaining** (取消后续启动) leaves running processes in place.
-- **Stop Group** (停止本组) cancels the queue and stops the group’s processes. **Stop All** (全部停止) stops all services and cancels every group’s queue.
-
-## Everyday controls
-
-- Select a service in the sidebar to view its logs while the others keep running. Press **⌘R** to start or stop the selected service. **Start All** skips services that are already running.
-- **Running** (运行中) means the process has started. When a local URL appears in the output, click the link next to the working directory to open it in your browser. The link uses the port reported by the service.
-- Stop a service and click the pencil icon to edit its name, directory, or command, or to remove it. Removing an entry leaves the project files intact.
-- Services keep running when you minimize the window or hide the app with **⌘H**. If you close the window or quit while services are running, the app asks whether to stop them and exit.
-- The console combines standard output and standard error. You can select, copy, or clear text and toggle automatic scrolling. The app keeps roughly the latest 384–512 KiB per service in memory. Restarting a service clears its output. Quitting clears all output.
-
-## Local data
-
-The first time you save a service or group, the app creates `~/Library/Application Support/ProjectLauncher/services.json`. Older configuration files containing a list of services load into **Ungrouped** in their original order. The app writes the new format on your next edit. It removes the file when the service list is empty and group settings are back at their defaults.
-
-To reset the app, choose **项目启动器 → 清除本机数据并退出…** and confirm. The app stops the services it started, clears saved groups, service configurations, and window settings, then quits. Project directories, dependencies, and project caches stay intact.
-
-**Commands are stored in plain text.** Keep passwords and tokens out of them. Only run projects and commands you trust.
-
-## Runtime environment
-
-Project Launcher runs commands in the selected directory using a non-interactive `/bin/zsh -c` shell. Install the runtimes, package managers, and project dependencies you need first. The app adds common executable directories for pnpm, NVM, Volta, Bun, and Homebrew to `PATH`. If a command relies on interactive shell aliases or environment variables, use the executable’s absolute path or set the required variables in the command.
-
-For `pnpm dev`, the app sets pnpm’s dependency check to warning mode for that process. The project’s own settings still control the listening address, proxy, and whether to open a browser automatically.
-
-The app manages only process groups it starts. When stopped, a group receives `SIGTERM`. After 2.5 seconds, any remaining processes in that group receive `SIGKILL`. The console is read-only. Use long-running foreground commands that do not prompt for input or detach into the background.
-
-## Build and test
-
-You need macOS 14 or later and the Xcode Command Line Tools with the Swift compiler. The app uses SwiftUI and AppKit and has no third-party runtime dependencies.
-
-Run these commands from the repository root. The app bundle uses its Chinese name on disk.
+Requires **macOS 14+** and **Xcode Command Line Tools** (with `swiftc`):
 
 ```sh
 ./build.sh
 open build/项目启动器.app
 ```
 
-The bundle identifier is `local.projectlauncher` and the executable is `ProjectLauncher`. The build script applies an ad hoc signature and leaves the app in the build directory. Set `BUILD_DIR` to use another output directory.
+> The script applies an ad hoc signature and builds into `build/` (override with `BUILD_DIR`) without installing into `/Applications`.
 
-Run `./test.sh` to check configuration compatibility, group ordering, startup queues, failure recovery, logging, and process management.
+## Usage
 
-If Node.js, pnpm, npm, and Vite are on your `PATH`, run `./test.sh --vite` as well. It tests local HTTP and TCP readiness, creates two temporary projects, and runs `pnpm dev` and `npm run dev` on loopback addresses. It checks that the services become ready in sequence and release their ports when stopped.
+### Add a Service
+
+1. Click **+** in the sidebar or on a group header, or press `⌘N`.
+2. Choose a group, then click **选择目录…** (Pick Folder) or **选 JAR…** (Pick JAR):
+   - Picking a folder auto-detects runnable `.jar` files, `pom.xml`, `build.gradle`, and `package.json`, pre-filling the best matching command.
+   - Picking a `.jar` file automatically fills the working directory, service name, and `java -jar ...` command.
+3. Customize the command freely or choose from the categorized **常用命令** menu (Detected in folder / Java & Spring Boot / Frontend & Node.js).
+
+| Service | Working Directory | Example Command |
+| --- | --- | --- |
+| Order API | `~/Projects/shop/order` | `java -jar target/order-1.0.0.jar` |
+| Admin Dashboard | `~/Projects/shop/admin` | `pnpm dev` |
+| Admin Preview | `~/Projects/shop/admin` | `pnpm run preview --port 4174` |
+| Docs | `~/Projects/docs` | `npm run dev -- --port 4000` |
+
+> Service names must be unique. Multiple commands can share a directory as long as they use different ports when running concurrently.
+
+### Groups, Reordering & Sidebar
+
+- **Group controls**: Press `⇧⌘N` to create a group; click a group header to fold/unfold; group toolbar provides **Start / Restart / Stop / Clear Group Logs**, with full actions in the `…` and right-click menus.
+- **Ungrouped (未分组)**: Built-in fallback group pinned at the bottom. Its name cannot be changed and it cannot be deleted, though its launch mode and timeout can be edited.
+- **Deletion**: Stopped services can be removed directly from the sidebar row, detail toolbar, or right-click menu. Deleting a custom group requires its services to be stopped first and **removes the group together with its services from the launcher** (project files on disk are always kept).
+- **Live drag-and-drop**: Drag services or groups to smoothly preview and reorder in real time, including across groups or onto collapsed groups.
+- **Resize & collapse**: Drag the vertical divider to resize the sidebar (double-click to reset); press `⌘\` or click the sidebar button to toggle the compact rail with group initial badges and one-click group start/stop.
+
+### Group Launch & Readiness Checks
+
+Groups progress independently, and **Start All** respects each group's launch mode:
+
+| Mode | Best For | Behavior |
+| --- | --- | --- |
+| Concurrent (`异步启动`, default) | Independent services | Launches services in list order without waiting; skips running services and continues if one fails |
+| Sequential (`顺序启动`) | Dependent services | Waits for each service to become ready before starting the next (default timeout 60s, configurable 1–3600s) |
+
+Readiness checks apply during sequential startup and stop probing once satisfied:
+
+| Check | Criteria |
+| --- | --- |
+| Detect local URL (`自动识别本地地址`, default) | Detects a local URL from logs and waits for a `HEAD` 2xx/3xx response at `/` |
+| HTTP health check (`HTTP 健康检查`) | `GET` to a local HTTP/HTTPS endpoint (no redirects), expecting 2xx/3xx |
+| Local port (`本机端口`) | Specified local TCP port accepts connections |
+| Log keyword (`日志关键字`) | Current process output contains the exact case-sensitive string |
+| Process uptime (`进程持续运行`) | Process stays alive for 1 second |
+
+- **Port priority**: Manually configured **Local port** or **HTTP health check** takes highest priority for display. Otherwise, the app extracts local URLs from logs or conservatively parses the first Spring Boot HTTP container port (`Tomcat / Undertow / Jetty`, including `context path`).
+- **Failure recovery**: On early exit or timeout, sequential startup pauses while keeping already-started services alive. Use **Retry**, **Skip**, or **Cancel Remaining** from the group progress bar.
+
+## Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `⌘N` | Add service |
+| `⇧⌘N` | New group |
+| `⌘R` | Start / stop selected service |
+| `⌘\` | Collapse / expand sidebar |
+| `⌘H` | Hide window (services keep running) |
+
+## Local Data, Runtime & Tests
+
+<details>
+<summary>Expand technical details</summary>
+
+- **Local data**: Saved to `~/Library/Application Support/ProjectLauncher/services.json` (plain text — do not store passwords or tokens in commands). Use **项目启动器 → 清除本机数据并退出…** to stop launched services and clear all saved launcher data and window preferences while keeping project files untouched.
+- **Runtime**: Runs commands via non-interactive `/bin/zsh -c` in the service directory, prepending common pnpm, NVM, Volta, Bun, and Homebrew paths. Sets pnpm's dependency check to warning mode for `pnpm dev`. Use foreground commands that do not require interactive input.
+- **Processes & logs**: Stops managed process groups with `SIGTERM`, falling back to `SIGKILL` after 2.5 seconds. The read-only console retains roughly the latest 384–512 KiB per service in memory and clears on restart or quit.
+- **Tests**:
+  - `./test.sh`: Verifies config persistence, group CRUD/reordering, JAR import & project detection, port priority, sequential launch recovery, and process cleanup.
+  - `./test.sh --vite`: Also verifies local HTTP/TCP readiness probes and sequential startup/shutdown of two temporary Vite projects (requires Node.js, pnpm, npm, and Vite in `PATH`).
+
+</details>
