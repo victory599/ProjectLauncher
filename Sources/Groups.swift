@@ -5,7 +5,7 @@ struct GroupSection: View {
     @ObservedObject var list: ServiceList
     @EnvironmentObject private var drag: SidebarDrag
     @ViewState private var headerHovered = false
-    @ViewState private var deleteHovered = false
+    @ViewState private var addHovered = false
     @ViewState private var clearedRecently = false
 
     private var members: [Service] { list.members(of: group.id) }
@@ -122,24 +122,22 @@ struct GroupSection: View {
                 }
                 .modifier(GroupDragAreaIfMovable(group: group))
 
-                if !group.isUngrouped {
-                    Button {
-                        list.deletingGroup = group
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(deleteHovered && canDelete ? Color.danger : Color.muted)
-                            .frame(width: 24, height: 24)
-                            .background(deleteHovered && canDelete ? Color.danger.opacity(0.12) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(!canDelete)
-                    .opacity(canDelete ? (headerHovered || deleteHovered ? 0.95 : 0.48) : 0.28)
-                    .onHover { deleteHovered = $0 }
-                    .help(run != nil ? "取消启动任务后可删除分组" : (active > 0 ? "停止组内服务后可删除分组" : "删除分组及组内服务"))
-                    .accessibilityLabel("删除分组 " + group.name)
+                Button {
+                    list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(addHovered && run == nil ? Color.blueButton : Color.muted)
+                        .frame(width: 24, height: 24)
+                        .background(addHovered && run == nil ? Color.blueButton.opacity(0.12) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
                 }
+                .disabled(run != nil)
+                .opacity(run != nil ? 0.3 : (headerHovered || addHovered ? 1 : 0.72))
+                .onHover { addHovered = $0 }
+                .help(run != nil ? "取消启动任务后可添加服务" : "向「\(group.name)」添加服务")
+                .accessibilityLabel("向" + group.name + "添加服务")
 
                 Menu {
                     Button("添加服务…") {

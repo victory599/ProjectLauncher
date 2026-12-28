@@ -322,6 +322,35 @@ struct ServiceRow: View {
                 }
                 .trackDragArea(.service(service.id))
                 Button {
+                    list.selection = service.id
+                    list.toggle(service)
+                } label: {
+                    Image(systemName: service.active ? "stop.fill" : "play.fill")
+                        .font(.system(size: 10.5)).foregroundStyle(service.active ? .danger : Color.blueButton)
+                        .frame(width: 25, height: 25)
+                        .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
+                        .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
+                }
+                .padding(.trailing, 4)
+                .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
+                .help((service.active ? "停止 " : "启动 ") + service.config.name)
+                .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
+                Button {
+                    list.selection = service.id
+                    service.stop(restart: true)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color.ink)
+                        .frame(width: 25, height: 25)
+                        .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
+                        .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
+                }
+                .padding(.trailing, 5)
+                .disabled(!canRestart)
+                .opacity(canRestart ? 1 : (hovered || selected ? 0.35 : 0.22))
+                .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "运行中可重启"))
+                .accessibilityLabel("重启 " + service.config.name)
+                Button {
                     list.deleting = service.config
                 } label: {
                     Image(systemName: "trash")
@@ -334,37 +363,9 @@ struct ServiceRow: View {
                 .disabled(!canDelete)
                 .opacity(canDelete ? (hovered || selected || deleteHovered ? 0.92 : 0.36) : (hovered || selected ? 0.25 : 0.12))
                 .onHover { deleteHovered = $0 }
-                .padding(.trailing, 3)
+                .padding(.trailing, 6)
                 .help(service.active ? "停止后可移除" : (run != nil ? "取消启动任务后可移除" : "移除 " + service.config.name))
                 .accessibilityLabel("移除 " + service.config.name)
-                Button {
-                    list.selection = service.id
-                    service.stop(restart: true)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color.ink)
-                        .frame(width: 25, height: 25)
-                        .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
-                        .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
-                }
-                .padding(.trailing, 4)
-                .disabled(!canRestart)
-                .opacity(canRestart ? 1 : (hovered || selected ? 0.35 : 0.22))
-                .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "运行中可重启"))
-                .accessibilityLabel("重启 " + service.config.name)
-                Button {
-                    list.selection = service.id
-                    list.toggle(service)
-                } label: {
-                    Image(systemName: service.active ? "stop.fill" : "play.fill")
-                        .font(.system(size: 10.5)).foregroundStyle(service.active ? .danger : Color.blueButton)
-                        .frame(width: 25, height: 25)
-                        .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
-                        .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
-                }
-                .padding(.trailing, 6).disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
-                .help((service.active ? "停止 " : "启动 ") + service.config.name)
-                .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
             }
             .buttonStyle(.plain)
             .frame(height: SidebarMetrics.serviceHeight)
