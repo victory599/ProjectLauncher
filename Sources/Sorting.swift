@@ -409,6 +409,7 @@ struct DragGrip: View {
         .foregroundStyle(active || hovered ? Color.blueButton : Color(hex: 0x99A7BA))
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
+        .pointerCursor()
         .help("按住拖动调整顺序")
     }
 }

@@ -37,7 +37,7 @@ struct GroupEditor: View {
                 Text("启动模式")
                 Picker("启动模式", selection: $draft.mode) {
                     ForEach(LaunchMode.allCases, id: \.self) { mode in Text(mode.title).tag(mode) }
-                }.labelsHidden().pickerStyle(.segmented)
+                }.labelsHidden().pickerStyle(.segmented).pointerCursor()
                 Text(draft.mode == .sequential
                      ? "按列表从上到下启动，等当前服务就绪后再继续。可在服务设置中选择就绪条件。"
                      : "按列表顺序发出启动命令，不等待其他服务就绪。")
@@ -56,11 +56,12 @@ struct GroupEditor: View {
                 if existing && !draft.isUngrouped {
                     Button("删除分组", role: .destructive) { confirm = true }
                         .foregroundStyle(Color.danger)
+                        .pointerCursor(!hasRunningMembers)
                         .disabled(hasRunningMembers)
                         .help(hasRunningMembers ? "停止组内服务后可删除分组" : "删除分组及组内服务")
                 }
                 Spacer()
-                Button("取消") { list.editingGroup = nil }.keyboardShortcut(.cancelAction)
+                Button("取消") { list.editingGroup = nil }.keyboardShortcut(.cancelAction).pointerCursor()
                 Button(existing ? "保存" : "创建") {
                     if draft.mode == .sequential {
                         guard let timeout = Int(seconds), (1...3600).contains(timeout) else {
@@ -70,7 +71,7 @@ struct GroupEditor: View {
                         draft.timeout = timeout
                     }
                     do { try list.saveGroup(draft) } catch { self.error = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction)
+                }.keyboardShortcut(.defaultAction).pointerCursor()
             }
         }
         .onAppear { seconds = String(draft.timeout) }
@@ -108,7 +109,7 @@ struct ReadinessEditor: View {
                 if kind != next { draft.readiness = Readiness(kind: next) }
             })) {
                 ForEach(Readiness.Kind.allCases, id: \.self) { option in Text(option.title).tag(option) }
-            }
+            }.pointerCursor()
             if !placeholder.isEmpty {
                 TextField(placeholder, text: Binding(get: { draft.readiness?.value ?? "" },
                                                    set: { draft.readiness = Readiness(kind: kind, value: $0) }))

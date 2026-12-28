@@ -15,7 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .aqua)
         configureMenu()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 680),
+        let visibleHeight = NSScreen.main?.visibleFrame.height ?? 900
+        let initialHeight = min(780, max(640, floor(visibleHeight - 40)))
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: initialHeight),
                           styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         window.title = launcherName
@@ -74,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 try list.removeConfigurationFile()
                 // 兼容旧版通过 AppKit 保存的窗口位置
                 NSWindow.removeFrame(usingName: "LauncherWindow")
+                UserDefaults.standard.removeObject(forKey: "sidebarWidth")
             } catch {
                 list.quitting = false
                 let alert = NSAlert()

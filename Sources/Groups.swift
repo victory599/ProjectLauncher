@@ -45,6 +45,7 @@ struct GroupSection: View {
                                         .strokeBorder(Color(hex: 0xCDD7E7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                             }
                             .buttonStyle(.plain)
+                            .pointerCursor()
                             .trackSidebarFrame(.empty(group.id))
                         } else {
                             ForEach(visibleMembers) { service in
@@ -117,6 +118,7 @@ struct GroupSection: View {
                         guard !drag.suppressClick else { return }
                         list.perform { try list.toggleFold(group.id) }
                     }
+                    .pointerCursor()
                     .accessibilityAddTraits(.isButton)
                     .help("\(group.name) · \(active) 个服务运行中")
                 }
@@ -133,6 +135,7 @@ struct GroupSection: View {
                                     in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                 }
+                .pointerCursor(run == nil)
                 .disabled(run != nil)
                 .opacity(run != nil ? 0.3 : (headerHovered || addHovered ? 1 : 0.72))
                 .onHover { addHovered = $0 }
@@ -163,7 +166,7 @@ struct GroupSection: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.muted)
                         .frame(width: 24, height: 24).contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("分组操作")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().pointerCursor().help("分组操作")
                     .accessibilityLabel("\(group.name)分组操作")
             }
 
@@ -179,7 +182,7 @@ struct GroupSection: View {
                     .foregroundStyle(Color.muted)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Color.white.opacity(0.72), in: Capsule())
-                }.disabled(run != nil).help("分组设置")
+                }.pointerCursor(run == nil).disabled(run != nil).help("分组设置")
                 Spacer(minLength: 0)
                 if isCollapsedDropTarget {
                     Label("松开移入", systemImage: "arrow.down.to.line")
@@ -240,7 +243,7 @@ struct GroupSection: View {
                 .foregroundStyle(color).frame(width: 26, height: 24)
                 .background(Color.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0xDCE3EE)))
-        }.disabled(disabled).opacity(disabled ? 0.42 : 1).help(title).accessibilityLabel(title + " " + group.name)
+        }.pointerCursor(!disabled).disabled(disabled).opacity(disabled ? 0.42 : 1).help(title).accessibilityLabel(title + " " + group.name)
     }
 
     @ViewBuilder
@@ -254,7 +257,7 @@ struct GroupSection: View {
                             .lineLimit(1).truncationMode(.middle)
                     }.font(.system(size: 12, weight: .medium))
                         .foregroundStyle(run.failure == nil ? Color.blueButton : Color.danger)
-                }.buttonStyle(.plain).help("查看当前服务日志")
+                }.buttonStyle(.plain).pointerCursor().help("查看当前服务日志")
                 if let reason = run.failure {
                     Text(reason).font(.system(size: 12)).foregroundStyle(Color.danger)
                 } else if !run.restarting {
@@ -264,10 +267,11 @@ struct GroupSection: View {
                 HStack(spacing: 6) {
                     if run.failure != nil {
                         Button("重试") { list.resume(group.id, skipping: false) }
+                            .pointerCursor()
                             .help("进程还在运行时重新检查，否则重新启动当前服务")
-                        Button("跳过") { list.resume(group.id, skipping: true) }
+                        Button("跳过") { list.resume(group.id, skipping: true) }.pointerCursor()
                     }
-                    Button("取消后续启动") { list.cancelLaunch(group.id) }
+                    Button("取消后续启动") { list.cancelLaunch(group.id) }.pointerCursor()
                 }.controlSize(.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)

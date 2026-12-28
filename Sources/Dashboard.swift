@@ -41,112 +41,140 @@ struct ActionStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(fill == nil ? Color(hex: 0xD9E0EA) : Color.clear))
             .contentShape(Rectangle())
             .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.70 : 1)
+            .pointerCursor(enabled)
     }
 }
 
 struct Dashboard: View {
+    private static let defaultSidebarWidth: CGFloat = 356
+    private static let minSidebarWidth: CGFloat = 290
+    private static let maxSidebarWidth: CGFloat = 540
+    private static let minDetailWidth: CGFloat = 480
+
     @ObservedObject var list: ServiceList
     @StateObject private var drag = SidebarDrag()
     @GestureState private var gestureActive = false
+    @AppStorage("sidebarWidth") private var sidebarWidth: Double = Double(defaultSidebarWidth)
+    @ViewState private var dragStartWidth: CGFloat?
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 39, height: 39)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(launcherName).font(.system(size: 18, weight: .semibold))
-                        Text(productName).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted)
+        GeometryReader { geometry in
+            let maxAllowed = max(Self.minSidebarWidth, min(Self.maxSidebarWidth, geometry.size.width - Self.minDetailWidth))
+            let clampedWidth = min(max(CGFloat(sidebarWidth), Self.minSidebarWidth), maxAllowed)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 10) {
+                        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 39, height: 39)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(launcherName).font(.system(size: 18, weight: .semibold))
+                            Text(productName).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted)
+                        }
                     }
-                }
-                .padding(.horizontal, 17).padding(.top, 44)
-                HStack(spacing: 7) {
-                    Text("服务列表").font(.system(size: 13, weight: .medium))
-                    Text("\(list.services.count)").font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Color(hex: 0xDFE6F0), in: Capsule())
-                    Spacer()
-                    Button { list.editingGroup = ServiceGroup() } label: {
-                        Image(systemName: "folder.badge.plus").font(.system(size: 16, weight: .medium))
-                            .frame(width: 30, height: 26).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("新建分组 (⇧⌘N)").accessibilityLabel("新建分组")
-                    Button { list.editing = ServiceConfig() } label: {
-                        Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
-                            .frame(width: 26, height: 26).background(.white, in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0xD7E0EC)))
-                    }.buttonStyle(.plain).help("添加服务 (⌘N)").accessibilityLabel("添加服务").keyboardShortcut("n")
-                }
-                .foregroundStyle(Color.muted).padding(.horizontal, 21).padding(.top, 24).padding(.bottom, 10)
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: SidebarMetrics.groupSpacing) {
-                            ForEach(drag.displayGroups(from: list)) { group in
-                                GroupSection(group: group, list: list)
-                            }
-                        }
-                        .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 10)
-                        .coordinateSpace(name: "serviceList")
-                        .overlay(alignment: .topLeading) {
-                            DragFloatingPreview(list: list)
-                        }
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance: 4, coordinateSpace: .named("serviceList"))
-                                .updating($gestureActive) { _, state, _ in state = true }
-                                .onChanged { value in
-                                    drag.handleChanged(startLocation: value.startLocation, location: value.location, list: list)
-                                }
-                                .onEnded { value in
-                                    drag.handleEnded(location: value.location, list: list)
-                                }
-                        )
-                        .onChange(of: gestureActive) { _, active in
-                            if !active {
-                                DispatchQueue.main.async {
-                                    if !gestureActive && drag.isDragging { drag.cancel() }
+                    .padding(.horizontal, 17).padding(.top, 44)
+                    HStack(spacing: 7) {
+                        Text("服务列表").font(.system(size: 13, weight: .medium))
+                        Text("\(list.services.count)").font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Color(hex: 0xDFE6F0), in: Capsule())
+                        Spacer()
+                        Button { list.editingGroup = ServiceGroup() } label: {
+                            Image(systemName: "folder.badge.plus").font(.system(size: 16, weight: .medium))
+                                .frame(width: 30, height: 26).contentShape(Rectangle())
+                        }.buttonStyle(.plain).pointerCursor().help("新建分组 (⇧⌘N)").accessibilityLabel("新建分组")
+                        Button { list.editing = ServiceConfig() } label: {
+                            Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
+                                .frame(width: 26, height: 26).background(.white, in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0xD7E0EC)))
+                        }.buttonStyle(.plain).pointerCursor().help("添加服务 (⌘N)").accessibilityLabel("添加服务").keyboardShortcut("n")
+                    }
+                    .foregroundStyle(Color.muted).padding(.horizontal, 21).padding(.top, 24).padding(.bottom, 10)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: SidebarMetrics.groupSpacing) {
+                                ForEach(drag.displayGroups(from: list)) { group in
+                                    GroupSection(group: group, list: list)
                                 }
                             }
+                            .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 10)
+                            .background(ThinScrollbarEnabler())
+                            .coordinateSpace(name: "serviceList")
+                            .overlay(alignment: .topLeading) {
+                                DragFloatingPreview(list: list)
+                            }
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 4, coordinateSpace: .named("serviceList"))
+                                    .updating($gestureActive) { _, state, _ in state = true }
+                                    .onChanged { value in
+                                        drag.handleChanged(startLocation: value.startLocation, location: value.location, list: list)
+                                    }
+                                    .onEnded { value in
+                                        drag.handleEnded(location: value.location, list: list)
+                                    }
+                            )
+                            .onChange(of: gestureActive) { _, active in
+                                if !active {
+                                    DispatchQueue.main.async {
+                                        if !gestureActive && drag.isDragging { drag.cancel() }
+                                    }
+                                }
+                            }
+                            .environmentObject(drag).environmentObject(list)
                         }
-                        .environmentObject(drag).environmentObject(list)
+                        .onChange(of: list.selection) { _, id in
+                            if let id { proxy.scrollTo(id) }
+                        }
                     }
-                    .onChange(of: list.selection) { _, id in
-                        if let id { proxy.scrollTo(id) }
-                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        Divider()
+                        HStack {
+                            Circle().fill(list.active.isEmpty ? Phase.stopped.dot : Phase.running.dot).frame(width: 7, height: 7)
+                            Text("\(list.active.count) / \(list.services.count) 运行中")
+                                .font(.system(size: 12)).foregroundStyle(Color.muted)
+                        }
+                        HStack(spacing: 8) {
+                            Button { list.startAll() } label: {
+                                HStack(spacing: 5) { Image(systemName: "play.fill"); Text("全部启动") }.frame(maxWidth: .infinity)
+                            }.disabled(list.active.count == list.services.count)
+                            Button { list.stopAll() } label: {
+                                HStack(spacing: 5) { Image(systemName: "stop.fill"); Text("全部停止") }.frame(maxWidth: .infinity)
+                            }.disabled(list.active.isEmpty && !list.hasLaunches)
+                        }.buttonStyle(ActionStyle(small: true))
+                    }.padding(.horizontal, 18).padding(.bottom, 22)
                 }
-                VStack(alignment: .leading, spacing: 16) {
-                    Divider()
-                    HStack {
-                        Circle().fill(list.active.isEmpty ? Phase.stopped.dot : Phase.running.dot).frame(width: 7, height: 7)
-                        Text("\(list.active.count) / \(list.services.count) 运行中")
-                            .font(.system(size: 12)).foregroundStyle(Color.muted)
+                .frame(width: clampedWidth)
+                .background(Color(hex: 0xEEF2F7))
+                SplitDivider(
+                    active: dragStartWidth != nil,
+                    onDragChanged: { translationX in
+                        if dragStartWidth == nil { dragStartWidth = clampedWidth }
+                        let next = (dragStartWidth ?? clampedWidth) + translationX
+                        sidebarWidth = Double(min(max(next, Self.minSidebarWidth), maxAllowed))
+                    },
+                    onDragEnded: { dragStartWidth = nil },
+                    onReset: {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            sidebarWidth = Double(Self.defaultSidebarWidth)
+                        }
                     }
-                    HStack(spacing: 8) {
-                        Button { list.startAll() } label: {
-                            HStack(spacing: 5) { Image(systemName: "play.fill"); Text("全部启动") }.frame(maxWidth: .infinity)
-                        }.disabled(list.active.count == list.services.count)
-                        Button { list.stopAll() } label: {
-                            HStack(spacing: 5) { Image(systemName: "stop.fill"); Text("全部停止") }.frame(maxWidth: .infinity)
-                        }.disabled(list.active.isEmpty && !list.hasLaunches)
-                    }.buttonStyle(ActionStyle(small: true))
-                }.padding(.horizontal, 18).padding(.bottom, 22)
+                )
+                if let service = list.current {
+                    ServiceDetail(service: service, list: list).id(service.id)
+                } else {
+                    VStack(spacing: 14) {
+                        Image(systemName: "folder.badge.plus").font(.system(size: 34, weight: .medium))
+                            .foregroundStyle(Color.blueButton).frame(width: 80, height: 80)
+                            .background(Color(hex: 0xEBF2FF), in: RoundedRectangle(cornerRadius: 22))
+                        Text("添加第一个服务").font(.system(size: 22, weight: .semibold)).padding(.top, 6)
+                        Text("选择项目目录，填写启动命令。不同项目的服务可以同时运行。")
+                            .font(.system(size: 14)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                        Button { list.editing = ServiceConfig() } label: {
+                            Label("添加服务", systemImage: "plus")
+                        }.buttonStyle(ActionStyle(fill: .blueButton)).padding(.top, 8)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
-            .frame(width: 326)
-            .background(Color(hex: 0xEEF2F7))
-            Rectangle().fill(Color(hex: 0xDCE3EE)).frame(width: 1)
-            if let service = list.current {
-                ServiceDetail(service: service, list: list).id(service.id)
-            } else {
-                VStack(spacing: 14) {
-                    Image(systemName: "folder.badge.plus").font(.system(size: 34, weight: .medium))
-                        .foregroundStyle(Color.blueButton).frame(width: 80, height: 80)
-                        .background(Color(hex: 0xEBF2FF), in: RoundedRectangle(cornerRadius: 22))
-                    Text("添加第一个服务").font(.system(size: 22, weight: .semibold)).padding(.top, 6)
-                    Text("选择项目目录，填写启动命令。不同项目的服务可以同时运行。")
-                        .font(.system(size: 14)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-                    Button { list.editing = ServiceConfig() } label: {
-                        Label("添加服务", systemImage: "plus")
-                    }.buttonStyle(ActionStyle(fill: .blueButton)).padding(.top, 8)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            .coordinateSpace(name: "dashboardRoot")
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .frame(minWidth: 940, minHeight: 560)
         .background(.white)
@@ -317,10 +345,12 @@ struct ServiceRow: View {
                         guard !drag.suppressClick else { return }
                         list.selection = service.id
                     }
+                    .pointerCursor()
                     .accessibilityAddTraits(.isButton)
                     .help("\(service.config.name)\n\(service.config.directory)\n\(service.config.command)")
                 }
                 .trackDragArea(.service(service.id))
+                let canToggle = service.phase != .stopping && (service.active || list.launch(in: service.config.groupKey) == nil)
                 Button {
                     list.selection = service.id
                     list.toggle(service)
@@ -332,7 +362,8 @@ struct ServiceRow: View {
                         .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
                 }
                 .padding(.trailing, 4)
-                .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
+                .pointerCursor(canToggle)
+                .disabled(!canToggle)
                 .help((service.active ? "停止 " : "启动 ") + service.config.name)
                 .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
                 Button {
@@ -346,6 +377,7 @@ struct ServiceRow: View {
                         .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
                 }
                 .padding(.trailing, 5)
+                .pointerCursor(canRestart)
                 .disabled(!canRestart)
                 .opacity(canRestart ? 1 : (hovered || selected ? 0.35 : 0.22))
                 .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "运行中可重启"))
@@ -360,6 +392,7 @@ struct ServiceRow: View {
                         .background(deleteHovered && canDelete ? Color.danger.opacity(0.12) : .clear, in: Circle())
                         .contentShape(Rectangle())
                 }
+                .pointerCursor(canDelete)
                 .disabled(!canDelete)
                 .opacity(canDelete ? (hovered || selected || deleteHovered ? 0.92 : 0.36) : (hovered || selected ? 0.25 : 0.12))
                 .onHover { deleteHovered = $0 }
@@ -450,7 +483,7 @@ private struct ServiceDetail: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                .foregroundStyle(Color.muted).help("在访达中打开 \(service.config.directory)")
+                .foregroundStyle(Color.muted).pointerCursor().help("在访达中打开 \(service.config.directory)")
                 Spacer(minLength: 0)
                 if let url = service.address {
                     Button { NSWorkspace.shared.open(url) } label: {
@@ -458,7 +491,7 @@ private struct ServiceDetail: View {
                             Image(systemName: "arrow.up.right.square")
                             Text(url.absoluteString).lineLimit(1).truncationMode(.tail)
                         }
-                    }.foregroundStyle(Color.blueButton).help("在浏览器中打开 \(url.absoluteString)")
+                    }.foregroundStyle(Color.blueButton).pointerCursor().help("在浏览器中打开 \(url.absoluteString)")
                 }
             }.buttonStyle(.plain).font(.system(size: 13)).padding(.top, 12)
             Console(service: service).padding(.top, 23)
@@ -484,7 +517,7 @@ private struct ServiceEditor: View {
                 ForEach(list.groups) { group in
                     Text(group.name).tag(group.isUngrouped ? nil as UUID? : Optional(group.id))
                 }
-            }
+            }.pointerCursor()
             VStack(alignment: .leading, spacing: 7) {
                 Text("项目目录")
                 HStack {
@@ -500,7 +533,7 @@ private struct ServiceEditor: View {
                             draft.directory = url.path
                             if draft.name.isEmpty { draft.name = url.lastPathComponent }
                         }
-                    }
+                    }.pointerCursor()
                 }
             }
             VStack(alignment: .leading, spacing: 7) {
@@ -511,7 +544,7 @@ private struct ServiceEditor: View {
                         ForEach(ServiceConfig.commonCommands, id: \.self) { command in
                             Button(command) { draft.command = command }
                         }
-                    }.fixedSize()
+                    }.fixedSize().pointerCursor()
                 }
                 Text("可自行输入命令和参数。请使用可信的前台命令，服务将在项目目录下通过 zsh 启动。")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -521,13 +554,13 @@ private struct ServiceEditor: View {
             if let error { Text(error).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if existing {
-                    Button("移除服务", role: .destructive) { confirm = true }.foregroundStyle(Color.danger)
+                    Button("移除服务", role: .destructive) { confirm = true }.foregroundStyle(Color.danger).pointerCursor()
                 }
                 Spacer()
-                Button("取消") { list.editing = nil }.keyboardShortcut(.cancelAction)
+                Button("取消") { list.editing = nil }.keyboardShortcut(.cancelAction).pointerCursor()
                 Button(existing ? "保存" : "添加") {
                     do { try list.save(draft) } catch { self.error = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction)
+                }.keyboardShortcut(.defaultAction).pointerCursor()
             }
         }
         .textFieldStyle(.roundedBorder).controlSize(.large)
@@ -538,5 +571,210 @@ private struct ServiceEditor: View {
             }
             Button("取消", role: .cancel) {}
         } message: { Text("只从启动器中移除，项目文件会保留。") }
+    }
+}
+
+@MainActor
+final class CursorManager {
+    static let shared = CursorManager()
+    private var resizeTokens = Set<UUID>()
+    private var handTokens = Set<UUID>()
+
+    func setResize(_ active: Bool, token: UUID) {
+        let changed = active ? resizeTokens.insert(token).inserted : (resizeTokens.remove(token) != nil)
+        if changed { apply() }
+    }
+
+    func setHand(_ active: Bool, token: UUID) {
+        let changed = active ? handTokens.insert(token).inserted : (handTokens.remove(token) != nil)
+        if changed { apply() }
+    }
+
+    private func apply() {
+        let desired: NSCursor = !resizeTokens.isEmpty ? .resizeLeftRight : (!handTokens.isEmpty ? .pointingHand : .arrow)
+        desired.set()
+    }
+}
+
+struct PointerCursorModifier: ViewModifier {
+    var enabled: Bool
+    @Environment(\.isEnabled) private var envEnabled
+    @ViewState private var hovered = false
+    @ViewState private var token = UUID()
+
+    private var active: Bool { hovered && enabled && envEnabled }
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                hovered = inside
+                CursorManager.shared.setHand(active, token: token)
+            }
+            .onChange(of: active) { _, next in
+                CursorManager.shared.setHand(next, token: token)
+            }
+            .onDisappear {
+                hovered = false
+                CursorManager.shared.setHand(false, token: token)
+            }
+    }
+}
+
+extension View {
+    func pointerCursor(_ enabled: Bool = true) -> some View {
+        modifier(PointerCursorModifier(enabled: enabled))
+    }
+}
+
+private struct SplitDivider: View {
+    let active: Bool
+    let onDragChanged: (CGFloat) -> Void
+    let onDragEnded: () -> Void
+    let onReset: () -> Void
+    @ViewState private var hovered = false
+    @ViewState private var token = UUID()
+
+    var body: some View {
+        Rectangle()
+            .fill(active ? Color.blueButton : hovered ? Color.blueButton.opacity(0.55) : Color(hex: 0xDCE3EE))
+            .frame(width: active || hovered ? 2 : 1)
+            .frame(width: 1)
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        hovered = inside
+                        CursorManager.shared.setResize(hovered || active, token: token)
+                    }
+                    .onTapGesture(count: 2) { onReset() }
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named("dashboardRoot"))
+                            .onChanged { value in onDragChanged(value.translation.width) }
+                            .onEnded { _ in onDragEnded() }
+                    )
+                    .help("拖动调整侧边栏宽度，双击恢复默认")
+            }
+            .zIndex(10)
+            .onChange(of: active) { _, next in
+                CursorManager.shared.setResize(hovered || next, token: token)
+            }
+            .onDisappear {
+                hovered = false
+                CursorManager.shared.setResize(false, token: token)
+            }
+    }
+}
+
+private final class ThinScroller: NSScroller {
+    private var isHovered = false
+    private var tracking: NSTrackingArea?
+
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat {
+        8
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawKnob()
+    }
+
+    override func drawKnob() {
+        let knob = rect(for: .knob)
+        guard knobProportion < 0.999, knob.width > 0, knob.height > 0 else { return }
+        let pillWidth: CGFloat = isHovered ? 5 : 3.5
+        let insetY: CGFloat = 2
+        let availableHeight = max(0, bounds.height - insetY * 2)
+        guard availableHeight > 0 else { return }
+        let pillHeight = min(max(20, knob.height - insetY * 2), availableHeight)
+        let x = bounds.maxX - pillWidth - 2
+        let y = min(max(knob.minY + insetY, insetY), bounds.maxY - pillHeight - insetY)
+        let pill = NSRect(x: x, y: y, width: pillWidth, height: pillHeight)
+        let path = NSBezierPath(roundedRect: pill, xRadius: pillWidth / 2, yRadius: pillWidth / 2)
+        NSColor(red: 0.42, green: 0.49, blue: 0.59, alpha: isHovered ? 0.62 : 0.38).setFill()
+        path.fill()
+    }
+}
+
+private struct ThinScrollbarEnabler: NSViewRepresentable {
+    final class ObserverView: NSView {
+        private var styleToken: NSObjectProtocol?
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            apply()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            if window != nil && styleToken == nil {
+                styleToken = NotificationCenter.default.addObserver(
+                    forName: NSScroller.preferredScrollerStyleDidChangeNotification,
+                    object: nil, queue: .main
+                ) { [weak self] _ in self?.apply() }
+            }
+        }
+
+        deinit {
+            if let styleToken { NotificationCenter.default.removeObserver(styleToken) }
+        }
+
+        func apply() {
+            guard let scrollView = findScrollView() else { return }
+            scrollView.scrollerStyle = .overlay
+            scrollView.autohidesScrollers = true
+            scrollView.hasHorizontalScroller = false
+            if !(scrollView.verticalScroller is ThinScroller) {
+                let scroller = ThinScroller()
+                scroller.controlSize = .small
+                scrollView.verticalScroller = scroller
+                scrollView.tile()
+            }
+        }
+
+        private func findScrollView() -> NSScrollView? {
+            if let scroll = enclosingScrollView { return scroll }
+            var current = superview
+            while let view = current {
+                if let scroll = view as? NSScrollView { return scroll }
+                current = view.superview
+            }
+            return nil
+        }
+    }
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        DispatchQueue.main.async { view.apply() }
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        DispatchQueue.main.async { nsView.apply() }
     }
 }

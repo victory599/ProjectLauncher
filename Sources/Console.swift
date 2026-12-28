@@ -99,11 +99,11 @@ struct Console: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
                     Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
-                }.help("复制全部输出")
+                }.pointerCursor().help("复制全部输出")
                 Rectangle().fill(.white.opacity(0.15)).frame(width: 1, height: 13)
                 Button { service.clear() } label: {
                     Label("清空", systemImage: "trash")
-                }.help("清空当前服务的输出")
+                }.pointerCursor().help("清空当前服务的输出")
             }
             .buttonStyle(.plain).font(.system(size: 12))
             .foregroundStyle(Color(hex: 0xD4DFEC))
@@ -129,7 +129,7 @@ struct Console: View {
                 Text(service.config.command).lineLimit(1).truncationMode(.middle).help(service.config.command)
                 Spacer()
                 Toggle("自动滚动", isOn: $service.follow).toggleStyle(.switch).controlSize(.mini)
-                    .font(.system(size: 12)).fixedSize()
+                    .font(.system(size: 12)).fixedSize().pointerCursor()
             }
             .font(.system(size: 12, design: .monospaced))
             .foregroundStyle(Color(hex: 0xB8CBE3))
