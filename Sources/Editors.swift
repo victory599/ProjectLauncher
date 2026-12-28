@@ -13,7 +13,23 @@ struct GroupEditor: View {
             Text(existing ? "分组设置" : "新建分组").font(.system(size: 21, weight: .semibold))
             VStack(alignment: .leading, spacing: 7) {
                 Text("分组名称")
-                TextField("例如：商城项目", text: $draft.name).disabled(draft.isUngrouped)
+                    .foregroundStyle(draft.isUngrouped ? .secondary : .primary)
+                if draft.isUngrouped {
+                    HStack(spacing: 8) {
+                        Text(draft.name)
+                            .foregroundStyle(Color.muted)
+                        Spacer()
+                        Label("不可修改", systemImage: "lock.fill")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.muted.opacity(0.8))
+                    }
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                    .background(Color(hex: 0xECEFF4), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0xD5DCE6)))
+                } else {
+                    TextField("例如：商城项目", text: $draft.name)
+                }
             }
             VStack(alignment: .leading, spacing: 9) {
                 Text("启动模式")
