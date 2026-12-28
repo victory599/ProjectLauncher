@@ -129,7 +129,7 @@ struct Dashboard: View {
                     }.buttonStyle(ActionStyle(small: true))
                 }.padding(.horizontal, 18).padding(.bottom, 22)
             }
-            .frame(width: 316)
+            .frame(width: 326)
             .background(Color(hex: 0xEEF2F7))
             Rectangle().fill(Color(hex: 0xDCE3EE)).frame(width: 1)
             if let service = list.current {
@@ -270,6 +270,7 @@ struct ServiceRow: View {
     private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
     private var canDelete: Bool { !service.active && run == nil }
+    private var canRestart: Bool { service.phase == .running && run == nil }
     private var isBeingDragged: Bool { drag.activeItem == .service(service.id) }
     private var status: String {
         if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
@@ -326,7 +327,7 @@ struct ServiceRow: View {
                     Image(systemName: "trash")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(deleteHovered && canDelete ? Color.danger : Color.muted)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 22, height: 22)
                         .background(deleteHovered && canDelete ? Color.danger.opacity(0.12) : .clear, in: Circle())
                         .contentShape(Rectangle())
                 }
@@ -338,11 +339,26 @@ struct ServiceRow: View {
                 .accessibilityLabel("移除 " + service.config.name)
                 Button {
                     list.selection = service.id
+                    service.stop(restart: true)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color.ink)
+                        .frame(width: 25, height: 25)
+                        .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
+                        .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
+                }
+                .padding(.trailing, 4)
+                .disabled(!canRestart)
+                .opacity(canRestart ? 1 : (hovered || selected ? 0.35 : 0.22))
+                .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "运行中可重启"))
+                .accessibilityLabel("重启 " + service.config.name)
+                Button {
+                    list.selection = service.id
                     list.toggle(service)
                 } label: {
                     Image(systemName: service.active ? "stop.fill" : "play.fill")
                         .font(.system(size: 10.5)).foregroundStyle(service.active ? .danger : Color.blueButton)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 25, height: 25)
                         .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
                         .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
                 }
@@ -358,6 +374,10 @@ struct ServiceRow: View {
                 .strokeBorder(selected ? Color(hex: 0xBDD5FA) : .clear, lineWidth: 1))
             .onHover { hovered = $0 }
             .contextMenu {
+                Button("重启服务") {
+                    list.selection = service.id
+                    service.stop(restart: true)
+                }.disabled(!canRestart)
                 Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
                 ServiceMoveMenu(service: service, list: list)
                 Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
