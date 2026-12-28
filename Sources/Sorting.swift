@@ -1,5 +1,12 @@
 import SwiftUI
 
+enum SidebarMetrics {
+    static let groupSpacing: CGFloat = 12
+    static let serviceSpacing: CGFloat = 4
+    static let serviceHeight: CGFloat = 50
+    static let emptyHeight: CGFloat = 38
+}
+
 enum SidebarItem: Hashable {
     case group(UUID), section(UUID), service(UUID), empty(UUID)
 }
@@ -67,20 +74,21 @@ final class SidebarDrag: ObservableObject {
 
 struct DragGrip: View {
     let item: SidebarItem
+    var compact = false
     @EnvironmentObject private var drag: SidebarDrag
     @EnvironmentObject private var list: ServiceList
     @GestureState private var dragging = false
 
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: compact ? 2.5 : 3) {
             ForEach(0..<3, id: \.self) { _ in
-                HStack(spacing: 3) {
-                    Circle().frame(width: 3, height: 3)
-                    Circle().frame(width: 3, height: 3)
+                HStack(spacing: compact ? 2.5 : 3) {
+                    Circle().frame(width: compact ? 2.5 : 3, height: compact ? 2.5 : 3)
+                    Circle().frame(width: compact ? 2.5 : 3, height: compact ? 2.5 : 3)
                 }
             }
         }
-        .frame(width: 20, height: 30)
+        .frame(width: compact ? 16 : 18, height: compact ? 28 : 30)
         .foregroundStyle(dragging ? Color.blueButton : Color(hex: 0x909EB1))
         .contentShape(Rectangle())
         .highPriorityGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("serviceList"))

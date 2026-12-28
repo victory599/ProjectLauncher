@@ -62,7 +62,7 @@ struct Dashboard: View {
                     Text("服务列表").font(.system(size: 13, weight: .medium))
                     Text("\(list.services.count)").font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Color(hex: 0xE4EAF2), in: Capsule())
+                        .background(Color(hex: 0xDFE6F0), in: Capsule())
                     Spacer()
                     Button { list.editingGroup = ServiceGroup() } label: {
                         Image(systemName: "folder.badge.plus").font(.system(size: 16, weight: .medium))
@@ -77,16 +77,16 @@ struct Dashboard: View {
                 .foregroundStyle(Color.muted).padding(.horizontal, 21).padding(.top, 24).padding(.bottom, 10)
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: 12) {
+                        VStack(spacing: SidebarMetrics.groupSpacing) {
                             ForEach(list.groups) { group in
                                 if !group.isUngrouped || list.groups.count > 1 || !list.services.isEmpty {
                                     GroupSection(group: group, list: list)
                                 }
                             }
                         }
+                        .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 10)
                         .coordinateSpace(name: "serviceList")
                         .environmentObject(drag).environmentObject(list)
-                        .padding(.horizontal, 12).padding(.bottom, 8)
                     }
                     .onChange(of: list.selection) { _, id in
                         if let id { proxy.scrollTo(id) }
@@ -109,9 +109,9 @@ struct Dashboard: View {
                     }.buttonStyle(ActionStyle(small: true))
                 }.padding(.horizontal, 18).padding(.bottom, 22)
             }
-            .frame(width: 302)
-            .background(Color(hex: 0xF2F5FA))
-            Rectangle().fill(Color(hex: 0xDFE6F0)).frame(width: 1)
+            .frame(width: 316)
+            .background(Color(hex: 0xEEF2F7))
+            Rectangle().fill(Color(hex: 0xDCE3EE)).frame(width: 1)
             if let service = list.current {
                 ServiceDetail(service: service, list: list).id(service.id)
             } else {
@@ -158,41 +158,50 @@ struct ServiceRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            DragGrip(item: .service(service.id)).padding(.leading, 6)
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(selected ? Color.blueButton : .clear)
+                .frame(width: 3, height: 22)
+                .padding(.leading, 3)
+            DragGrip(item: .service(service.id), compact: true)
             Button { list.selection = service.id } label: {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(service.config.name).font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(selected ? Color(hex: 0x194AAC) : .ink)
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(service.config.name).font(.system(size: 13, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? Color(hex: 0x1647A8) : .ink)
                             .lineLimit(1).truncationMode(.middle)
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
-                                .frame(width: 7, height: 7)
+                                .frame(width: 6.5, height: 6.5)
                             Text(status).font(.system(size: 11))
                                 .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
                             if let port = service.address?.port {
-                                Text("·  " + String(port)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color.muted)
+                                Text("· " + String(port)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.muted)
                             }
                         }
                     }
                     Spacer(minLength: 0)
-                }.padding(.leading, 6).frame(height: 53).contentShape(Rectangle())
+                }.padding(.leading, 2).frame(height: SidebarMetrics.serviceHeight).contentShape(Rectangle())
             }.help("\(service.config.name)\n\(service.config.directory)\n\(service.config.command)")
             Button {
                 list.selection = service.id
                 list.toggle(service)
             } label: {
                 Image(systemName: service.active ? "stop.fill" : "play.fill")
-                    .font(.system(size: 11)).foregroundStyle(service.active ? .danger : Color.blueButton)
-                    .frame(width: 28, height: 28).background(.white.opacity(selected || hovered ? 0.94 : 0.50), in: Circle())
+                    .font(.system(size: 10.5)).foregroundStyle(service.active ? .danger : Color.blueButton)
+                    .frame(width: 26, height: 26)
+                    .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
+                    .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
             }
-            .padding(.trailing, 10).disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
+            .padding(.trailing, 6).disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
             .help((service.active ? "停止 " : "启动 ") + service.config.name)
             .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
         }
         .buttonStyle(.plain)
-        .background(selected ? Color(hex: 0xDEEAFF) : hovered ? Color(hex: 0xE9EEF5) : .clear,
-                    in: RoundedRectangle(cornerRadius: 11))
+        .frame(height: SidebarMetrics.serviceHeight)
+        .background(selected ? Color(hex: 0xE6F0FF) : hovered ? Color(hex: 0xF3F6FB) : .clear,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .strokeBorder(selected ? Color(hex: 0xBDD5FA) : .clear, lineWidth: 1))
         .onHover { hovered = $0 }
         .contextMenu {
             Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
@@ -205,6 +214,7 @@ struct ServiceRow: View {
 private struct ServiceDetail: View {
     @ObservedObject var service: Service
     @ObservedObject var list: ServiceList
+    private var group: ServiceGroup? { list.groups.first { $0.id == service.config.groupKey } }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -234,7 +244,20 @@ private struct ServiceDetail: View {
                 .fixedSize().buttonStyle(ActionStyle(fill: service.active ? .danger : .blueButton))
                 .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil)).keyboardShortcut("r").help("启动或停止当前服务 (⌘R)")
             }
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
+                if let group {
+                    HStack(spacing: 5) {
+                        Image(systemName: group.isUngrouped ? "tray.fill" : "folder.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(group.isUngrouped ? Color.muted : Color.blueButton)
+                        Text(group.name)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(0.8))
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color(hex: 0xEFF3F9), in: Capsule())
+                    .fixedSize()
+                }
                 Button {
                     NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true))
                 } label: {
