@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 // 使用属性包装器，兼容没有 SwiftUIMacros 的命令行工具链
 typealias ViewState<Value> = SwiftUI.State<Value>
 
@@ -536,6 +537,8 @@ private struct ServiceEditor: View {
     @ViewState var draft: ServiceConfig
     @ViewState private var error: String?
     @ViewState private var confirm = false
+    @ViewState private var detectedCommands = [String]()
+    @ViewState private var lastAutoCommand: String?
     private var existing: Bool { list.services.contains { $0.id == draft.id } }
 
     var body: some View {
@@ -551,21 +554,11 @@ private struct ServiceEditor: View {
                 }
             }.pointerCursor()
             VStack(alignment: .leading, spacing: 7) {
-                Text("项目目录")
+                Text("项目目录 / JAR")
                 HStack {
-                    TextField("选择项目文件夹", text: $draft.directory)
-                    Button("选择…") {
-                        let panel = NSOpenPanel()
-                        panel.canChooseDirectories = true
-                        panel.canChooseFiles = false
-                        panel.allowsMultipleSelection = false
-                        panel.prompt = "选择目录"
-                        if !draft.directory.isEmpty { panel.directoryURL = URL(fileURLWithPath: draft.directory) }
-                        if panel.runModal() == .OK, let url = panel.url {
-                            draft.directory = url.path
-                            if draft.name.isEmpty { draft.name = url.lastPathComponent }
-                        }
-                    }.pointerCursor()
+                    TextField("选择项目文件夹，或点击右侧选 JAR", text: $draft.directory)
+                    Button("选择目录…") { pickDirectory() }.pointerCursor()
+                    Button("选 JAR…") { pickJar() }.pointerCursor()
                 }
             }
             VStack(alignment: .leading, spacing: 7) {
@@ -573,12 +566,36 @@ private struct ServiceEditor: View {
                 HStack {
                     TextField("输入启动命令", text: $draft.command).font(.system(size: 14, design: .monospaced))
                     Menu("常用命令") {
-                        ForEach(ServiceConfig.commonCommands, id: \.self) { command in
-                            Button(command) { draft.command = command }
+                        if !detectedCommands.isEmpty {
+                            Section("当前目录识别") {
+                                ForEach(detectedCommands, id: \.self) { command in
+                                    Button(command) {
+                                        draft.command = command
+                                        lastAutoCommand = nil
+                                    }
+                                }
+                            }
+                        }
+                        Section("Java / Spring Boot") {
+                            Button("选择 .jar 文件…") { pickJar() }
+                            ForEach(ServiceConfig.javaCommands, id: \.self) { command in
+                                Button(command) {
+                                    draft.command = command
+                                    lastAutoCommand = nil
+                                }
+                            }
+                        }
+                        Section("前端 / Node.js") {
+                            ForEach(ServiceConfig.commonCommands, id: \.self) { command in
+                                Button(command) {
+                                    draft.command = command
+                                    lastAutoCommand = nil
+                                }
+                            }
                         }
                     }.fixedSize().pointerCursor()
                 }
-                Text("可自行输入命令和参数。请使用可信的前台命令，服务将在项目目录下通过 zsh 启动。")
+                Text("支持直接选择 .jar 文件自动填入 java -jar 命令，或自行输入前台启动命令。")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -595,6 +612,8 @@ private struct ServiceEditor: View {
                 }.keyboardShortcut(.defaultAction).pointerCursor()
             }
         }
+        .onAppear { refreshDetectedCommands(autoFill: false) }
+        .onChange(of: draft.directory) { _, _ in refreshDetectedCommands(autoFill: !existing) }
         .textFieldStyle(.roundedBorder).controlSize(.large)
         .padding(24).frame(width: 506)
         .alert("移除这个服务？", isPresented: $confirm) {
@@ -603,6 +622,53 @@ private struct ServiceEditor: View {
             }
             Button("取消", role: .cancel) {}
         } message: { Text("只从启动器中移除，项目文件会保留。") }
+    }
+
+    private func pickDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "选择目录"
+        if !draft.directory.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: draft.directory)
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        draft.directory = url.path
+        if draft.name.isEmpty { draft.name = url.lastPathComponent }
+        refreshDetectedCommands(autoFill: !existing)
+    }
+
+    private func pickJar() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "选择 JAR"
+        if let jarType = UTType(filenameExtension: "jar") {
+            panel.allowedContentTypes = [jarType]
+        }
+        if !draft.directory.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: draft.directory)
+        }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let imported = ProjectDetector.importJar(url)
+        draft.directory = imported.directory
+        draft.command = imported.command
+        lastAutoCommand = imported.command
+        if draft.name.isEmpty { draft.name = imported.suggestedName }
+        refreshDetectedCommands(autoFill: false)
+    }
+
+    private func refreshDetectedCommands(autoFill: Bool) {
+        let found = ProjectDetector.detectCommands(in: draft.directory)
+        detectedCommands = found
+        guard autoFill, let top = found.first else { return }
+        let current = draft.command.trimmingCharacters(in: .whitespacesAndNewlines)
+        if current.isEmpty || current == ServiceConfig.defaultCommand || current == lastAutoCommand {
+            draft.command = top
+            lastAutoCommand = top
+        }
     }
 }
 

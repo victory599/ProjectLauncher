@@ -60,8 +60,11 @@ struct TerminalText: NSViewRepresentable {
                 let range = str.lineRange(for: NSRange(location: pos, length: 0))
                 let line = str.substring(with: range)
                 let color: NSColor?
-                if line.hasPrefix("$ ") || line.contains("Local:") { color = .init(red: 0.45, green: 0.78, blue: 1, alpha: 1) }
-                else if line.contains("ready in") { color = .init(red: 0.37, green: 0.87, blue: 0.67, alpha: 1) }
+                if line.hasPrefix("$ ") || line.contains("Local:") || line.contains("started on port") {
+                    color = .init(red: 0.45, green: 0.78, blue: 1, alpha: 1)
+                } else if line.contains("ready in") || (line.contains("Started ") && line.contains(" seconds")) {
+                    color = .init(red: 0.37, green: 0.87, blue: 0.67, alpha: 1)
+                }
                 else if line.localizedCaseInsensitiveContains("error") || line.contains("失败") || line.contains("ERR_") {
                     color = .init(red: 1, green: 0.53, blue: 0.54, alpha: 1)
                 } else if line.localizedCaseInsensitiveContains("warn") { color = .systemYellow }

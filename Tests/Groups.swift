@@ -148,3 +148,73 @@ func testNetwork(_ folder: URL) throws {
                 "HTTP / TCP / process did not complete: \(String(describing: list.launch(in: group.id)?.failure))")
     print("PASS  HTTP 等待 503 转为 200、本地 TCP、进程稳定检测、拒绝非本机地址")
 }
+
+func testJavaSupport(_ folder: URL) throws {
+    let manager = FileManager.default
+    let maven = folder.appendingPathComponent("mall-order", isDirectory: true)
+    let target = maven.appendingPathComponent("target", isDirectory: true)
+    try manager.createDirectory(at: target, withIntermediateDirectories: true)
+    try Data("<project/>".utf8).write(to: maven.appendingPathComponent("pom.xml"))
+    try Data("#!/bin/sh\n".utf8).write(to: maven.appendingPathComponent("mvnw"))
+    let appJar = target.appendingPathComponent("mall-order-1.0.0-SNAPSHOT.jar")
+    try Data().write(to: appJar)
+    try Data().write(to: target.appendingPathComponent("mall-order-1.0.0-SNAPSHOT-sources.jar"))
+
+    let imported = ProjectDetector.importJar(appJar)
+    try require(imported.directory == maven.standardizedFileURL.path &&
+                imported.command == "java -jar target/mall-order-1.0.0-SNAPSHOT.jar" &&
+                imported.suggestedName == "mall-order", "maven jar import: \(imported)")
+
+    let detectedMaven = ProjectDetector.detectCommands(in: maven.path)
+    try require(detectedMaven.first == "java -jar target/mall-order-1.0.0-SNAPSHOT.jar" &&
+                detectedMaven.contains("./mvnw spring-boot:run") &&
+                !detectedMaven.contains(where: { $0.contains("-sources.jar") }), "maven detect: \(detectedMaven)")
+
+    let standalone = folder.appendingPathComponent("jar space", isDirectory: true)
+    try manager.createDirectory(at: standalone, withIntermediateDirectories: true)
+    let spacedJar = standalone.appendingPathComponent("my app.jar")
+    try Data().write(to: spacedJar)
+    let importedSpaced = ProjectDetector.importJar(spacedJar)
+    try require(importedSpaced.directory == standalone.standardizedFileURL.path &&
+                importedSpaced.command == "java -jar 'my app.jar'" &&
+                importedSpaced.suggestedName == "my app", "spaced jar import: \(importedSpaced)")
+
+    let list = ServiceList(file: folder.appendingPathComponent("java.json"))
+    defer {
+        list.stopAll()
+        _ = waitFor(list) { list.active.isEmpty }
+    }
+    let guessedConfig = ServiceConfig(
+        name: "Spring Auto",
+        directory: folder.path,
+        command: """
+        echo "Netty started on port 20880"
+        echo "Tomcat started on port(s): 8081 (http) with context path '/mall'"
+        echo "Tomcat started on port(s): 18081 (http) with context path ''"
+        sleep 40
+        """
+    )
+    let manualConfig = ServiceConfig(
+        name: "Spring Manual Port",
+        directory: folder.path,
+        command: """
+        echo "Tomcat started on port 8080 (http) with context path ''"
+        sleep 40
+        """,
+        readiness: Readiness(kind: .port, value: "19090")
+    )
+    try list.save(guessedConfig)
+    try list.save(manualConfig)
+    let guessed = list.services[0], manual = list.services[1]
+    guessed.start()
+    manual.start()
+    try require(waitFor(list) {
+        guessed.log.contains("\nTomcat started on port(s): 18081") &&
+        manual.log.contains("\nTomcat started on port 8080")
+    }, "java fake logs: \(guessed.log)")
+    try require(guessed.address?.absoluteString == "http://localhost:8081/mall",
+                "guessed java address wrong: \(String(describing: guessed.address))")
+    try require(manual.address?.port == 19090,
+                "manual port priority wrong: \(String(describing: manual.address))")
+    print("PASS  JAR 直选与目录探测、手动端口优先、Spring Boot 首个 HTTP 端口保守识别")
+}

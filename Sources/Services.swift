@@ -4,6 +4,15 @@ import Foundation
 struct ServiceConfig: Codable, Identifiable, Equatable {
     static let defaultCommand = "pnpm dev"
     static let commonCommands = [defaultCommand, "npm run dev", "npm start", "yarn dev", "bun run dev"]
+    static let javaCommands = [
+        "java -jar app.jar",
+        "java -Xms256m -Xmx512m -jar app.jar",
+        "java -jar app.jar --spring.profiles.active=dev",
+        "./mvnw spring-boot:run",
+        "mvn spring-boot:run",
+        "./gradlew bootRun",
+        "gradle bootRun"
+    ]
 
     var id = UUID()
     var name = ""
@@ -12,6 +21,20 @@ struct ServiceConfig: Codable, Identifiable, Equatable {
     var groupID: UUID?
     var readiness: Readiness?
     var groupKey: UUID { groupID ?? ServiceGroup.ungrouped.id }
+
+    /// 用户在就绪条件中显式确认的本地端口/地址，优先级高于日志猜测
+    var explicitAddress: URL? {
+        guard let check = readiness else { return nil }
+        switch check.kind {
+        case .http:
+            return Readiness.localURL(check.value)
+        case .port:
+            guard let port = Int(check.value), (1...65535).contains(port) else { return nil }
+            return URL(string: "http://localhost:\(port)/")
+        default:
+            return nil
+        }
+    }
 
     var normalized: Self {
         var copy = self
@@ -43,6 +66,138 @@ struct ServiceConfig: Codable, Identifiable, Equatable {
     }
 }
 
+enum ProjectDetector {
+    struct JarSelection: Equatable {
+        let directory: String
+        let command: String
+        let suggestedName: String
+    }
+
+    static func importJar(_ fileURL: URL) -> JarSelection {
+        let file = fileURL.standardizedFileURL
+        let parent = file.deletingLastPathComponent()
+        let manager = FileManager.default
+        let directoryURL: URL
+        let relativeJar: String
+
+        if parent.lastPathComponent == "target",
+           manager.fileExists(atPath: parent.deletingLastPathComponent().appendingPathComponent("pom.xml").path) {
+            directoryURL = parent.deletingLastPathComponent()
+            relativeJar = "target/" + file.lastPathComponent
+        } else if parent.lastPathComponent == "libs",
+                  parent.deletingLastPathComponent().lastPathComponent == "build",
+                  (manager.fileExists(atPath: parent.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build.gradle").path)
+                   || manager.fileExists(atPath: parent.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build.gradle.kts").path)) {
+            directoryURL = parent.deletingLastPathComponent().deletingLastPathComponent()
+            relativeJar = "build/libs/" + file.lastPathComponent
+        } else {
+            directoryURL = parent
+            relativeJar = file.lastPathComponent
+        }
+
+        let stem = file.deletingPathExtension().lastPathComponent
+        let cleaned = stem.replacingOccurrences(of: #"-\d+(?:\.\d+)*(?:[-._][A-Za-z0-9]+)*$"#, with: "", options: .regularExpression)
+        let suggestedName = cleaned.isEmpty ? stem : cleaned
+        return JarSelection(
+            directory: directoryURL.path,
+            command: "java -jar " + shellArgument(relativeJar),
+            suggestedName: suggestedName
+        )
+    }
+
+    static func detectCommands(in directory: String) -> [String] {
+        let trimmed = directory.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let root = URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath, isDirectory: true)
+        let manager = FileManager.default
+        var isDir: ObjCBool = false
+        guard manager.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else { return [] }
+
+        var commands = [String]()
+        func add(_ command: String) {
+            if !commands.contains(command) { commands.append(command) }
+        }
+
+        // 1. 扫描可直接运行的 JAR（根目录、Maven target/、Gradle build/libs/）
+        let jarLocations: [(folder: URL, prefix: String)] = [
+            (root, ""),
+            (root.appendingPathComponent("target", isDirectory: true), "target/"),
+            (root.appendingPathComponent("build/libs", isDirectory: true), "build/libs/")
+        ]
+        for location in jarLocations {
+            for name in runnableJars(in: location.folder) {
+                add("java -jar " + shellArgument(location.prefix + name))
+            }
+        }
+
+        // 2. Maven / Gradle 项目
+        if manager.fileExists(atPath: root.appendingPathComponent("pom.xml").path) {
+            if manager.fileExists(atPath: root.appendingPathComponent("mvnw").path) {
+                add("./mvnw spring-boot:run")
+            }
+            add("mvn spring-boot:run")
+        }
+        if manager.fileExists(atPath: root.appendingPathComponent("build.gradle").path)
+            || manager.fileExists(atPath: root.appendingPathComponent("build.gradle.kts").path) {
+            if manager.fileExists(atPath: root.appendingPathComponent("gradlew").path) {
+                add("./gradlew bootRun")
+            }
+            add("gradle bootRun")
+        }
+
+        // 3. 前端 / Node.js 项目
+        if manager.fileExists(atPath: root.appendingPathComponent("package.json").path) {
+            if manager.fileExists(atPath: root.appendingPathComponent("pnpm-lock.yaml").path) {
+                add("pnpm dev")
+            } else if manager.fileExists(atPath: root.appendingPathComponent("yarn.lock").path) {
+                add("yarn dev")
+            } else if manager.fileExists(atPath: root.appendingPathComponent("bun.lock").path)
+                        || manager.fileExists(atPath: root.appendingPathComponent("bun.lockb").path) {
+                add("bun run dev")
+            } else if manager.fileExists(atPath: root.appendingPathComponent("package-lock.json").path) {
+                add("npm run dev")
+            } else {
+                add("pnpm dev")
+                add("npm run dev")
+            }
+        }
+
+        return commands
+    }
+
+    private static func runnableJars(in folder: URL) -> [String] {
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+        let ignoredSuffixes = ["-sources.jar", "-javadoc.jar", "-tests.jar", "-plain.jar"]
+        let candidates = items.filter { url in
+            let name = url.lastPathComponent.lowercased()
+            guard name.hasSuffix(".jar") else { return false }
+            if ignoredSuffixes.contains(where: { name.hasSuffix($0) }) { return false }
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
+            return values?.isRegularFile == true
+        }
+        return candidates
+            .sorted { lhs, rhs in
+                let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if lDate != rDate { return lDate > rDate }
+                return lhs.lastPathComponent < rhs.lastPathComponent
+            }
+            .prefix(5)
+            .map(\.lastPathComponent)
+    }
+
+    static func shellArgument(_ value: String) -> String {
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/-:")
+        if !value.isEmpty && value.unicodeScalars.allSatisfy({ safe.contains($0) }) {
+            return value
+        }
+        return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
 enum Phase: String {
     case stopped = "已停止"
     case running = "运行中"
@@ -70,6 +225,9 @@ final class Service: ObservableObject, Identifiable {
     private static let addressPattern = try! NSRegularExpression(
         pattern: #"https?://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0):[0-9]{1,5}(?:/[^\s]*)?"#
     )
+    private static let javaServerPattern = try! NSRegularExpression(
+        pattern: #"(?:Tomcat|Undertow|Jetty) started on port(?:\(s\))?:?\s+([0-9]{1,5})\s+\((https?)(?:/[0-9.]+)?\)(?:.*?with context path '([^']*)')?"#
+    )
 
     init(_ config: ServiceConfig) { self.config = config }
 
@@ -89,6 +247,7 @@ final class Service: ObservableObject, Identifiable {
             process = try Command(directory: config.directory, command: config.command)
             startedAt = ProcessInfo.processInfo.systemUptime
             phase = .running
+            address = config.explicitAddress
         } catch {
             phase = .failed
             append("\n启动失败　\(error.localizedDescription)\n请检查项目目录和启动命令。\n")
@@ -152,15 +311,35 @@ final class Service: ObservableObject, Identifiable {
             keywordTail = keywordSeen ? "" : String(candidate.suffix(max(0, check.value.count - 1)))
         }
 
-        // 从服务输出中读取实际监听的本地地址
+        // 从服务输出中读取实际监听的本地地址（若用户已手动指定端口或 HTTP 地址，则以用户配置为最高优先级）
         let lines = (partialLine + text).components(separatedBy: "\n")
         partialLine = String((lines.last ?? "").suffix(2048))
-        for line in lines.dropLast() where line.contains("http") && (address == nil || line.contains("Local:")) {
-            if let match = Self.addressPattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-               let range = Range(match.range, in: line),
-               let url = URL(string: line[range].replacingOccurrences(of: "0.0.0.0:", with: "localhost:")),
-               let port = url.port, (1...65535).contains(port) {
-                address = url
+        guard config.explicitAddress == nil else { return }
+        for line in lines.dropLast() {
+            if line.contains("http") && (address == nil || line.contains("Local:")) {
+                if let match = Self.addressPattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+                   let range = Range(match.range, in: line),
+                   let url = URL(string: line[range].replacingOccurrences(of: "0.0.0.0:", with: "localhost:")),
+                   let port = url.port, (1...65535).contains(port) {
+                    address = url
+                    continue
+                }
+            }
+            if address == nil, line.contains("started on port"),
+               let match = Self.javaServerPattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let portRange = Range(match.range(at: 1), in: line),
+               let schemeRange = Range(match.range(at: 2), in: line),
+               let port = Int(line[portRange]), (1...65535).contains(port) {
+                let rawPath: String
+                if match.range(at: 3).location != NSNotFound, let pathRange = Range(match.range(at: 3), in: line) {
+                    rawPath = String(line[pathRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    rawPath = ""
+                }
+                let path = rawPath.isEmpty ? "/" : (rawPath.hasPrefix("/") ? rawPath : "/" + rawPath)
+                if let url = URL(string: "\(line[schemeRange])://localhost:\(port)\(path)") {
+                    address = url
+                }
             }
         }
     }
