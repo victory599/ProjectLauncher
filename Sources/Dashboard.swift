@@ -46,6 +46,7 @@ struct ActionStyle: ButtonStyle {
 struct Dashboard: View {
     @ObservedObject var list: ServiceList
     @StateObject private var drag = SidebarDrag()
+    @GestureState private var gestureActive = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -78,14 +79,32 @@ struct Dashboard: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: SidebarMetrics.groupSpacing) {
-                            ForEach(list.groups) { group in
-                                if !group.isUngrouped || list.groups.count > 1 || !list.services.isEmpty {
-                                    GroupSection(group: group, list: list)
-                                }
+                            ForEach(drag.displayGroups(from: list)) { group in
+                                GroupSection(group: group, list: list)
                             }
                         }
                         .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 10)
                         .coordinateSpace(name: "serviceList")
+                        .overlay(alignment: .topLeading) {
+                            DragFloatingPreview(list: list)
+                        }
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 4, coordinateSpace: .named("serviceList"))
+                                .updating($gestureActive) { _, state, _ in state = true }
+                                .onChanged { value in
+                                    drag.handleChanged(startLocation: value.startLocation, location: value.location, list: list)
+                                }
+                                .onEnded { value in
+                                    drag.handleEnded(location: value.location, list: list)
+                                }
+                        )
+                        .onChange(of: gestureActive) { _, active in
+                            if !active {
+                                DispatchQueue.main.async {
+                                    if !gestureActive && drag.isDragging { drag.cancel() }
+                                }
+                            }
+                        }
                         .environmentObject(drag).environmentObject(list)
                     }
                     .onChange(of: list.selection) { _, id in
@@ -141,11 +160,39 @@ struct Dashboard: View {
     }
 }
 
-struct ServiceRow: View {
+private struct DragFloatingPreview: View {
+    @ObservedObject var list: ServiceList
+    @EnvironmentObject private var drag: SidebarDrag
+
+    var body: some View {
+        if let active = drag.activeItem {
+            Group {
+                switch active {
+                case .group(let id):
+                    if let group = list.groups.first(where: { $0.id == id }) {
+                        let members = list.members(of: id)
+                        GroupDragPreviewCard(group: group, active: members.filter(\.active).count, total: members.count)
+                    }
+                case .service(let id):
+                    if let service = list.services.first(where: { $0.id == id }) {
+                        ServiceDragPreviewRow(service: service, list: list)
+                    }
+                default:
+                    EmptyView()
+                }
+            }
+            .frame(width: max(drag.floatingWidth, 160))
+            .scaleEffect(1.015)
+            .offset(x: drag.floatingX, y: drag.floatingY)
+            .allowsHitTesting(false)
+            .zIndex(100)
+        }
+    }
+}
+
+private struct ServiceDragPreviewRow: View {
     @ObservedObject var service: Service
     @ObservedObject var list: ServiceList
-    let selected: Bool
-    @ViewState private var hovered = false
     private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
     private var status: String {
@@ -157,56 +204,126 @@ struct ServiceRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(selected ? Color.blueButton : .clear)
-                .frame(width: 3, height: 22)
-                .padding(.leading, 3)
-            DragGrip(item: .service(service.id), compact: true)
-            Button { list.selection = service.id } label: {
-                HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(service.config.name).font(.system(size: 13, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? Color(hex: 0x1647A8) : .ink)
-                            .lineLimit(1).truncationMode(.middle)
-                        HStack(spacing: 5) {
-                            Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
-                                .frame(width: 6.5, height: 6.5)
-                            Text(status).font(.system(size: 11))
-                                .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
-                            if let port = service.address?.port {
-                                Text("· " + String(port)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.muted)
+        HStack(spacing: 6) {
+            VStack(spacing: 2.5) {
+                ForEach(0..<3, id: \.self) { _ in
+                    HStack(spacing: 2.5) {
+                        Circle().frame(width: 2.5, height: 2.5)
+                        Circle().frame(width: 2.5, height: 2.5)
+                    }
+                }
+            }
+            .foregroundStyle(Color.blueButton)
+            .frame(width: 16, height: 28)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(service.config.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 5) {
+                    Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
+                        .frame(width: 6.5, height: 6.5)
+                    Text(status).font(.system(size: 11))
+                        .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
+                    if let port = service.address?.port {
+                        Text("· " + String(port)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color.muted)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: SidebarMetrics.serviceHeight)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.blueButton, lineWidth: 1.5))
+        .shadow(color: Color.ink.opacity(0.16), radius: 10, x: 0, y: 5)
+    }
+}
+
+struct ServiceRow: View {
+    @ObservedObject var service: Service
+    @ObservedObject var list: ServiceList
+    let selected: Bool
+    @EnvironmentObject private var drag: SidebarDrag
+    @ViewState private var hovered = false
+    private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
+    private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
+    private var isBeingDragged: Bool { drag.activeItem == .service(service.id) }
+    private var status: String {
+        if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
+        if waiting { return "等待就绪" }
+        if service.ready { return "已就绪" }
+        if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) { return "排队中" }
+        return service.phase.rawValue
+    }
+
+    var body: some View {
+        if isBeingDragged {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.blueButton.opacity(0.07))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Color.blueButton.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))
+                .frame(height: SidebarMetrics.serviceHeight)
+        } else {
+            HStack(spacing: 0) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(selected ? Color.blueButton : .clear)
+                    .frame(width: 3, height: 22)
+                    .padding(.leading, 3)
+                HStack(spacing: 2) {
+                    DragGrip(item: .service(service.id), compact: true)
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(service.config.name).font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Color(hex: 0x1647A8) : .ink)
+                                .lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: 5) {
+                                Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
+                                    .frame(width: 6.5, height: 6.5)
+                                Text(status).font(.system(size: 11))
+                                    .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
+                                if let port = service.address?.port {
+                                    Text("· " + String(port)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.muted)
+                                }
                             }
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
-                }.padding(.leading, 2).frame(height: SidebarMetrics.serviceHeight).contentShape(Rectangle())
-            }.help("\(service.config.name)\n\(service.config.directory)\n\(service.config.command)")
-            Button {
-                list.selection = service.id
-                list.toggle(service)
-            } label: {
-                Image(systemName: service.active ? "stop.fill" : "play.fill")
-                    .font(.system(size: 10.5)).foregroundStyle(service.active ? .danger : Color.blueButton)
-                    .frame(width: 26, height: 26)
-                    .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
-                    .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
+                    .padding(.leading, 2).frame(height: SidebarMetrics.serviceHeight).contentShape(Rectangle())
+                    .onTapGesture {
+                        guard !drag.suppressClick else { return }
+                        list.selection = service.id
+                    }
+                    .accessibilityAddTraits(.isButton)
+                    .help("\(service.config.name)\n\(service.config.directory)\n\(service.config.command)")
+                }
+                .trackDragArea(.service(service.id))
+                Button {
+                    list.selection = service.id
+                    list.toggle(service)
+                } label: {
+                    Image(systemName: service.active ? "stop.fill" : "play.fill")
+                        .font(.system(size: 10.5)).foregroundStyle(service.active ? .danger : Color.blueButton)
+                        .frame(width: 26, height: 26)
+                        .background(selected || hovered ? Color.white : Color(hex: 0xF3F6FA), in: Circle())
+                        .overlay(Circle().strokeBorder(Color(hex: 0xE1E7F0)))
+                }
+                .padding(.trailing, 6).disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
+                .help((service.active ? "停止 " : "启动 ") + service.config.name)
+                .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
             }
-            .padding(.trailing, 6).disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil))
-            .help((service.active ? "停止 " : "启动 ") + service.config.name)
-            .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
-        }
-        .buttonStyle(.plain)
-        .frame(height: SidebarMetrics.serviceHeight)
-        .background(selected ? Color(hex: 0xE6F0FF) : hovered ? Color(hex: 0xF3F6FB) : .clear,
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .strokeBorder(selected ? Color(hex: 0xBDD5FA) : .clear, lineWidth: 1))
-        .onHover { hovered = $0 }
-        .contextMenu {
-            Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
-            ServiceMoveMenu(service: service, list: list)
-            Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
+            .buttonStyle(.plain)
+            .frame(height: SidebarMetrics.serviceHeight)
+            .background(selected ? Color(hex: 0xE6F0FF) : hovered ? Color(hex: 0xF3F6FB) : .clear,
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(selected ? Color(hex: 0xBDD5FA) : .clear, lineWidth: 1))
+            .onHover { hovered = $0 }
+            .contextMenu {
+                Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
+                ServiceMoveMenu(service: service, list: list)
+                Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
+            }
         }
     }
 }

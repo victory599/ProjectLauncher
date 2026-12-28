@@ -3,16 +3,21 @@ import SwiftUI
 struct GroupSection: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
+    @EnvironmentObject private var drag: SidebarDrag
     @ViewState private var clearedRecently = false
 
     private var members: [Service] { list.members(of: group.id) }
+    private var visibleMembers: [Service] { drag.displayMembers(of: group.id, from: list) }
     private var active: Int { members.filter(\.active).count }
     private var hasLogs: Bool { list.hasLogs(in: group.id) }
     private var run: GroupLaunch? { list.launch(in: group.id) }
+    private var isDraggedGroup: Bool { drag.activeItem == .group(group.id) }
+    private var isCollapsedDropTarget: Bool { drag.hoveredCollapsedGroup == group.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.modifier(DropMarker(item: .group(group.id)))
+            header
+                .trackSidebarFrame(.group(group.id))
             if let run {
                 Rectangle().fill(Color(hex: 0xE2E9F3)).frame(height: 1)
                 progress(run)
@@ -25,7 +30,7 @@ struct GroupSection: View {
                         .frame(width: 2.5)
                         .padding(.vertical, 6)
                     VStack(spacing: SidebarMetrics.serviceSpacing) {
-                        if members.isEmpty {
+                        if visibleMembers.isEmpty {
                             Button {
                                 list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
                             } label: {
@@ -37,11 +42,11 @@ struct GroupSection: View {
                                         .strokeBorder(Color(hex: 0xCDD7E7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                             }
                             .buttonStyle(.plain)
-                            .modifier(DropMarker(item: .empty(group.id)))
+                            .trackSidebarFrame(.empty(group.id))
                         } else {
-                            ForEach(members) { service in
+                            ForEach(visibleMembers) { service in
                                 ServiceRow(service: service, list: list, selected: list.selection == service.id)
-                                    .modifier(DropMarker(item: .service(service.id)))
+                                    .trackSidebarFrame(.service(service.id))
                                     .id(service.id)
                             }
                         }
@@ -52,19 +57,30 @@ struct GroupSection: View {
                 .padding(.vertical, 7)
             }
         }
-        .background(Color.white)
+        .background(isDraggedGroup ? Color.blueButton.opacity(0.05) : Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color(hex: 0xD8E1EE), lineWidth: 1))
-        .shadow(color: Color.ink.opacity(0.045), radius: 3, x: 0, y: 1)
-        .modifier(DropMarker(item: .section(group.id)))
+        .overlay {
+            if isDraggedGroup {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.blueButton.opacity(0.65), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isCollapsedDropTarget ? Color.blueButton : Color(hex: 0xD8E1EE),
+                                  lineWidth: isCollapsedDropTarget ? 2 : 1)
+            }
+        }
+        .shadow(color: isDraggedGroup ? .clear : Color.ink.opacity(0.045), radius: 3, x: 0, y: 1)
+        .opacity(isDraggedGroup ? 0.34 : 1)
+        .trackSidebarFrame(.section(group.id))
     }
 
     private var header: some View {
         VStack(spacing: 5) {
             HStack(spacing: 3) {
-                if !group.isUngrouped { DragGrip(item: .group(group.id)) }
-                Button { list.perform { try list.toggleFold(group.id) } } label: {
+                HStack(spacing: 4) {
+                    if !group.isUngrouped {
+                        DragGrip(item: .group(group.id))
+                    }
                     HStack(spacing: 6) {
                         Image(systemName: group.collapsed ? "chevron.right" : "chevron.down")
                             .font(.system(size: 10, weight: .bold))
@@ -85,14 +101,24 @@ struct GroupSection: View {
                                 .background(Color(hex: 0xE1E6EE), in: Capsule())
                         }
                         Spacer(minLength: 4)
-                        Text("\(active)/\(members.count)")
+                        let visibleActive = visibleMembers.filter(\.active).count
+                        Text("\(visibleActive)/\(visibleMembers.count)")
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(active > 0 ? Color.blueButton : Color.muted)
+                            .foregroundStyle(visibleActive > 0 ? Color.blueButton : Color.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Color.white.opacity(0.85), in: Capsule())
                     }
-                    .frame(height: 28).contentShape(Rectangle())
-                }.help("\(group.name) · \(active) 个服务运行中")
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard !drag.suppressClick else { return }
+                        list.perform { try list.toggleFold(group.id) }
+                    }
+                    .accessibilityAddTraits(.isButton)
+                    .help("\(group.name) · \(active) 个服务运行中")
+                }
+                .modifier(GroupDragAreaIfMovable(group: group))
+
                 Menu {
                     Button("添加服务…") {
                         list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
@@ -116,6 +142,7 @@ struct GroupSection: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("分组操作")
                     .accessibilityLabel("\(group.name)分组操作")
             }
+
             HStack(spacing: 5) {
                 Button { list.editingGroup = group } label: {
                     HStack(spacing: 4) {
@@ -130,20 +157,28 @@ struct GroupSection: View {
                     .background(Color.white.opacity(0.72), in: Capsule())
                 }.disabled(run != nil).help("分组设置")
                 Spacer(minLength: 0)
-                action("启动本组", "play.fill", .blueButton, members.isEmpty || run != nil || active == members.count) {
-                    list.startGroup(group.id)
-                }
-                action("重启本组", "arrow.clockwise", .ink, members.isEmpty || run != nil || active == 0) {
-                    list.startGroup(group.id, restart: true)
-                }
-                action("停止本组", "stop.fill", .danger, active == 0 && run == nil) {
-                    list.stopGroup(group.id)
-                }
-                action(clearedRecently ? "已清空本组日志" : "清空本组日志",
-                       clearedRecently ? "checkmark" : "eraser",
-                       clearedRecently ? Color(hex: 0x087C5B) : .muted,
-                       !hasLogs && !clearedRecently) {
-                    clearLogs()
+                if isCollapsedDropTarget {
+                    Label("松开移入", systemImage: "arrow.down.to.line")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.blueButton)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.blueButton.opacity(0.12), in: Capsule())
+                } else {
+                    action("启动本组", "play.fill", .blueButton, members.isEmpty || run != nil || active == members.count) {
+                        list.startGroup(group.id)
+                    }
+                    action("重启本组", "arrow.clockwise", .ink, members.isEmpty || run != nil || active == 0) {
+                        list.startGroup(group.id, restart: true)
+                    }
+                    action("停止本组", "stop.fill", .danger, active == 0 && run == nil) {
+                        list.stopGroup(group.id)
+                    }
+                    action(clearedRecently ? "已清空本组日志" : "清空本组日志",
+                           clearedRecently ? "checkmark" : "eraser",
+                           clearedRecently ? Color(hex: 0x087C5B) : .muted,
+                           !hasLogs && !clearedRecently) {
+                        clearLogs()
+                    }
                 }
             }.padding(.leading, group.isUngrouped ? 4 : 2)
         }
@@ -200,6 +235,55 @@ struct GroupSection: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             .background(run.failure == nil ? Color(hex: 0xF5F9FF) : Color(hex: 0xFFF5F6))
         }
+    }
+}
+
+private struct GroupDragAreaIfMovable: ViewModifier {
+    let group: ServiceGroup
+    func body(content: Content) -> some View {
+        if group.isUngrouped {
+            content
+        } else {
+            content.trackDragArea(.group(group.id))
+        }
+    }
+}
+
+struct GroupDragPreviewCard: View {
+    let group: ServiceGroup
+    let active: Int
+    let total: Int
+
+    var body: some View {
+        HStack(spacing: 7) {
+            VStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { _ in
+                    HStack(spacing: 3) {
+                        Circle().frame(width: 3, height: 3)
+                        Circle().frame(width: 3, height: 3)
+                    }
+                }
+            }
+            .foregroundStyle(Color.blueButton)
+            .frame(width: 18, height: 24)
+            Image(systemName: "folder.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.blueButton)
+            Text(group.name)
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(Color.ink)
+                .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            Text("\(active)/\(total) 服务")
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(Color.blueButton)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Color.blueButton.opacity(0.10), in: Capsule())
+        }
+        .padding(.horizontal, 10).padding(.vertical, 12)
+        .background(Color(hex: 0xEEF4FF), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.blueButton, lineWidth: 1.5))
+        .shadow(color: Color.ink.opacity(0.18), radius: 12, x: 0, y: 6)
     }
 }
 
