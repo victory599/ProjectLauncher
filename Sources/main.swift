@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 // 兼容旧版通过 AppKit 保存的窗口位置
                 NSWindow.removeFrame(usingName: "LauncherWindow")
                 UserDefaults.standard.removeObject(forKey: "sidebarWidth")
+                UserDefaults.standard.removeObject(forKey: "sidebarCollapsed")
             } catch {
                 list.quitting = false
                 let alert = NSAlert()
