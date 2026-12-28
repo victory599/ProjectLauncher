@@ -28,12 +28,13 @@ private extension Phase {
 
 struct ActionStyle: ButtonStyle {
     var fill: Color?
+    var tint: Color?
     var small = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: small ? 12 : 13, weight: .medium))
-            .foregroundStyle(fill == nil ? Color.ink : .white)
+            .foregroundStyle(tint ?? (fill == nil ? Color.ink : .white))
             .padding(.horizontal, small ? 10 : 15)
             .frame(height: small ? 32 : 36)
             .background(fill ?? .white, in: RoundedRectangle(cornerRadius: 9))
@@ -157,6 +158,25 @@ struct Dashboard: View {
         .alert("操作未完成", isPresented: Binding(get: { list.message != nil }, set: { if !$0 { list.message = nil } })) {
             Button("知道了") { list.message = nil }
         } message: { Text(list.message ?? "") }
+        .alert("移除「\(list.deleting?.name ?? "")」？",
+               isPresented: Binding(get: { list.deleting != nil }, set: { if !$0 { list.deleting = nil } })) {
+            Button("移除", role: .destructive) {
+                if let id = list.deleting?.id { list.perform { try list.remove(id) } }
+            }
+            Button("取消", role: .cancel) { list.deleting = nil }
+        } message: { Text("只从启动器中移除，项目文件会保留。") }
+        .alert("删除「\(list.deletingGroup?.name ?? "")」分组？",
+               isPresented: Binding(get: { list.deletingGroup != nil }, set: { if !$0 { list.deletingGroup = nil } })) {
+            Button("删除分组", role: .destructive) {
+                if let id = list.deletingGroup?.id { list.perform { try list.removeGroup(id) } }
+            }
+            Button("取消", role: .cancel) { list.deletingGroup = nil }
+        } message: {
+            let count = list.deletingGroup.map { list.members(of: $0.id).count } ?? 0
+            Text(count == 0
+                 ? "将删除该分组，项目文件会保留。"
+                 : "将同时从启动器中移除该分组下的 \(count) 个服务，项目文件会保留。")
+        }
     }
 }
 
@@ -246,8 +266,10 @@ struct ServiceRow: View {
     let selected: Bool
     @EnvironmentObject private var drag: SidebarDrag
     @ViewState private var hovered = false
+    @ViewState private var deleteHovered = false
     private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
+    private var canDelete: Bool { !service.active && run == nil }
     private var isBeingDragged: Bool { drag.activeItem == .service(service.id) }
     private var status: String {
         if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
@@ -299,6 +321,22 @@ struct ServiceRow: View {
                 }
                 .trackDragArea(.service(service.id))
                 Button {
+                    list.deleting = service.config
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(deleteHovered && canDelete ? Color.danger : Color.muted)
+                        .frame(width: 24, height: 24)
+                        .background(deleteHovered && canDelete ? Color.danger.opacity(0.12) : .clear, in: Circle())
+                        .contentShape(Rectangle())
+                }
+                .disabled(!canDelete)
+                .opacity(canDelete ? (hovered || selected || deleteHovered ? 0.92 : 0.36) : (hovered || selected ? 0.25 : 0.12))
+                .onHover { deleteHovered = $0 }
+                .padding(.trailing, 3)
+                .help(service.active ? "停止后可移除" : (run != nil ? "取消启动任务后可移除" : "移除 " + service.config.name))
+                .accessibilityLabel("移除 " + service.config.name)
+                Button {
                     list.selection = service.id
                     list.toggle(service)
                 } label: {
@@ -323,6 +361,8 @@ struct ServiceRow: View {
                 Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
                 ServiceMoveMenu(service: service, list: list)
                 Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
+                Divider()
+                Button("移除服务…", role: .destructive) { list.deleting = service.config }.disabled(!canDelete)
             }
         }
     }
@@ -332,6 +372,7 @@ private struct ServiceDetail: View {
     @ObservedObject var service: Service
     @ObservedObject var list: ServiceList
     private var group: ServiceGroup? { list.groups.first { $0.id == service.config.groupKey } }
+    private var canDelete: Bool { !service.active && list.launch(in: service.config.groupKey) == nil }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -346,7 +387,11 @@ private struct ServiceDetail: View {
                 Button { list.editing = service.config } label: {
                     Image(systemName: "pencil").font(.system(size: 15))
                 }.buttonStyle(ActionStyle()).disabled(service.active)
-                    .help(service.active ? "停止后可编辑" : "编辑或移除服务").accessibilityLabel("编辑服务")
+                    .help(service.active ? "停止后可编辑" : "编辑服务").accessibilityLabel("编辑服务")
+                Button { list.deleting = service.config } label: {
+                    Image(systemName: "trash").font(.system(size: 14))
+                }.buttonStyle(ActionStyle(tint: .danger)).disabled(!canDelete)
+                    .help(service.active ? "停止后可移除" : "移除服务").accessibilityLabel("移除服务")
                 Button { service.stop(restart: true) } label: {
                     HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text("重启") }
                 }.buttonStyle(ActionStyle()).disabled(service.phase != .running || list.launch(in: service.config.groupKey) != nil).fixedSize()

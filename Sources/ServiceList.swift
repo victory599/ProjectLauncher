@@ -40,6 +40,8 @@ final class ServiceList: ObservableObject {
     @Published var selection: UUID?
     @Published var editing: ServiceConfig?
     @Published var editingGroup: ServiceGroup?
+    @Published var deleting: ServiceConfig?
+    @Published var deletingGroup: ServiceGroup?
     @Published var message: String?
     @Published var quitting = false
     private let file: URL
@@ -49,7 +51,7 @@ final class ServiceList: ObservableObject {
     var current: Service? { services.first { $0.id == selection } }
     var active: [Service] { services.filter(\.active) }
     var hasLaunches: Bool { !runs.isEmpty }
-    var isEditing: Bool { editing != nil || editingGroup != nil }
+    var isEditing: Bool { editing != nil || editingGroup != nil || deleting != nil || deletingGroup != nil }
 
     init(file: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(ServiceList.dataDirectory, isDirectory: true)
@@ -155,16 +157,18 @@ final class ServiceList: ObservableObject {
     func removeGroup(_ id: UUID) throws {
         guard id != ServiceGroup.ungrouped.id else { return }
         try requireIdle(id)
-        try requireIdle(ServiceGroup.ungrouped.id)
+        guard !members(of: id).contains(where: \.active) else {
+            throw LauncherIssue("请先停止组内运行中的服务")
+        }
         var next = config
         next.groups.removeAll { $0.id == id }
-        var moved = next.services.filter { $0.groupID == id }
         next.services.removeAll { $0.groupID == id }
-        for index in moved.indices { moved[index].groupID = nil }
-        next.services.append(contentsOf: moved)
-        if !moved.isEmpty { next.groups[next.groups.count - 1].collapsed = false }
         try commit(next)
+        if let selection, !services.contains(where: { $0.id == selection }) {
+            self.selection = services.first?.id
+        }
         editingGroup = nil
+        if deletingGroup?.id == id { deletingGroup = nil }
     }
 
     func moveGroup(_ id: UUID, relativeTo target: UUID, after: Bool) throws {
@@ -228,6 +232,7 @@ final class ServiceList: ObservableObject {
         try commit(next)
         if selection == id { selection = services.first?.id }
         editing = nil
+        if deleting?.id == id { deleting = nil }
     }
 
     func startAll() {

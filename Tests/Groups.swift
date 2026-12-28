@@ -51,14 +51,21 @@ func testGroups(_ folder: URL) throws {
     let running = first.pid
     try list.moveService(one.id, to: b.id)
     try require(first.pid == running && list.members(of: b.id).last === first, "move recreated process")
-    try list.removeGroup(b.id)
-    try require(other.pid == otherPid && first.pid == running && first.config.groupID == nil &&
-                list.members(of: ServiceGroup.ungrouped.id).count == 2, "remove group lost service")
+    var blockedRemove = false
+    do { try list.removeGroup(b.id) } catch { blockedRemove = true }
+    try require(blockedRemove && list.groups.contains(where: { $0.id == b.id }) &&
+                other.pid == otherPid && first.pid == running, "remove active group should fail")
     list.stopGroup(a.id)
     try require(waitFor(list) { !second.active } && other.active && first.active, "stop group changed other services")
     list.stopAll()
     try require(waitFor(list) { list.active.isEmpty }, "stop groups")
     try list.moveService(one.id, to: a.id, relativeTo: two.id)
+    list.selection = other.id
+    try list.removeGroup(b.id)
+    try require(!list.groups.contains(where: { $0.id == b.id }) &&
+                !list.services.contains(where: { $0.id == other.id }) &&
+                list.members(of: ServiceGroup.ungrouped.id).isEmpty &&
+                list.selection != other.id, "remove group should delete member services")
     var bad = one
     bad.command = "exit 7"
     try list.save(bad)

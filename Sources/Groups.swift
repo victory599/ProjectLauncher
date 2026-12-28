@@ -4,6 +4,8 @@ struct GroupSection: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
     @EnvironmentObject private var drag: SidebarDrag
+    @ViewState private var headerHovered = false
+    @ViewState private var deleteHovered = false
     @ViewState private var clearedRecently = false
 
     private var members: [Service] { list.members(of: group.id) }
@@ -11,6 +13,7 @@ struct GroupSection: View {
     private var active: Int { members.filter(\.active).count }
     private var hasLogs: Bool { list.hasLogs(in: group.id) }
     private var run: GroupLaunch? { list.launch(in: group.id) }
+    private var canDelete: Bool { !group.isUngrouped && run == nil && active == 0 }
     private var isDraggedGroup: Bool { drag.activeItem == .group(group.id) }
     private var isCollapsedDropTarget: Bool { drag.hoveredCollapsedGroup == group.id }
 
@@ -119,6 +122,25 @@ struct GroupSection: View {
                 }
                 .modifier(GroupDragAreaIfMovable(group: group))
 
+                if !group.isUngrouped {
+                    Button {
+                        list.deletingGroup = group
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(deleteHovered && canDelete ? Color.danger : Color.muted)
+                            .frame(width: 24, height: 24)
+                            .background(deleteHovered && canDelete ? Color.danger.opacity(0.12) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(!canDelete)
+                    .opacity(canDelete ? (headerHovered || deleteHovered ? 0.95 : 0.48) : 0.28)
+                    .onHover { deleteHovered = $0 }
+                    .help(run != nil ? "取消启动任务后可删除分组" : (active > 0 ? "停止组内服务后可删除分组" : "删除分组及组内服务"))
+                    .accessibilityLabel("删除分组 " + group.name)
+                }
+
                 Menu {
                     Button("添加服务…") {
                         list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
@@ -133,6 +155,10 @@ struct GroupSection: View {
                         Button("分组下移") {
                             list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index + 1].id, after: true) }
                         }.disabled(index + 2 >= list.groups.count)
+                        Divider()
+                        Button("删除分组…", role: .destructive) {
+                            list.deletingGroup = group
+                        }.disabled(!canDelete)
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -185,6 +211,20 @@ struct GroupSection: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 8).padding(.vertical, 7)
         .background(group.isUngrouped ? Color(hex: 0xEEF1F5) : Color(hex: 0xE8EFFA))
+        .onHover { headerHovered = $0 }
+        .contextMenu {
+            Button("添加服务…") {
+                list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
+            }.disabled(run != nil)
+            Button("分组设置…") { list.editingGroup = group }.disabled(run != nil)
+            Button("清空本组日志") { clearLogs() }.disabled(!hasLogs)
+            if !group.isUngrouped {
+                Divider()
+                Button("删除分组…", role: .destructive) {
+                    list.deletingGroup = group
+                }.disabled(!canDelete)
+            }
+        }
     }
 
     private func clearLogs() {

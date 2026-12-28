@@ -7,6 +7,8 @@ struct GroupEditor: View {
     @ViewState private var confirm = false
     @ViewState private var seconds = ""
     private var existing: Bool { list.groups.contains { $0.id == draft.id } }
+    private var groupMembers: [Service] { list.members(of: draft.id) }
+    private var hasRunningMembers: Bool { groupMembers.contains(where: \.active) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -52,7 +54,10 @@ struct GroupEditor: View {
             if let error { Text(error).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if existing && !draft.isUngrouped {
-                    Button("删除分组", role: .destructive) { confirm = true }.foregroundStyle(Color.danger)
+                    Button("删除分组", role: .destructive) { confirm = true }
+                        .foregroundStyle(Color.danger)
+                        .disabled(hasRunningMembers)
+                        .help(hasRunningMembers ? "停止组内服务后可删除分组" : "删除分组及组内服务")
                 }
                 Spacer()
                 Button("取消") { list.editingGroup = nil }.keyboardShortcut(.cancelAction)
@@ -76,7 +81,11 @@ struct GroupEditor: View {
                 do { try list.removeGroup(draft.id) } catch { self.error = error.localizedDescription }
             }
             Button("取消", role: .cancel) {}
-        } message: { Text("组内服务将移到「未分组」，运行状态和项目文件会保留。") }
+        } message: {
+            Text(groupMembers.isEmpty
+                 ? "将删除该分组，项目文件会保留。"
+                 : "将同时从启动器中移除该分组下的 \(groupMembers.count) 个服务，项目文件会保留。")
+        }
     }
 }
 
