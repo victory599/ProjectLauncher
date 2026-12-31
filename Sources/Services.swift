@@ -51,16 +51,22 @@ struct ServiceConfig: Codable, Identifiable, Equatable {
     }
 
     func issue(among others: [ServiceConfig]) -> String? {
-        if name.isEmpty || directory.isEmpty || command.isEmpty { return "请填写服务名称、项目目录和启动命令" }
+        if name.isEmpty || directory.isEmpty || command.isEmpty {
+            return L("请填写服务名称、项目目录和启动命令", "Please fill in the service name, directory, and command")
+        }
         var folder: ObjCBool = false
         if !directory.hasPrefix("/") || !FileManager.default.fileExists(atPath: directory, isDirectory: &folder) || !folder.boolValue {
-            return "找不到项目目录，请重新选择"
+            return L("找不到项目目录，请重新选择", "Project directory not found. Please select again.")
         }
         if let issue = readiness?.issue { return issue }
         for other in others where other.id != id {
-            if name.caseInsensitiveCompare(other.name) == .orderedSame { return "服务名称已存在" }
+            if name.caseInsensitiveCompare(other.name) == .orderedSame {
+                return L("服务名称已存在", "A service with this name already exists")
+            }
             if URL(fileURLWithPath: directory).standardizedFileURL == URL(fileURLWithPath: other.directory).standardizedFileURL
-                && command == other.command { return "相同目录和启动命令已添加" }
+                && command == other.command {
+                return L("相同目录和启动命令已添加", "A service with the same directory and command already exists")
+            }
         }
         return nil
     }
@@ -204,6 +210,16 @@ enum Phase: String {
     case running = "运行中"
     case stopping = "停止中"
     case failed = "运行失败"
+
+    var title: String {
+        switch self {
+        case .stopped: return L("已停止", "Stopped")
+        case .starting: return L("启动中", "Starting")
+        case .running: return L("运行中", "Running")
+        case .stopping: return L("停止中", "Stopping")
+        case .failed: return L("运行失败", "Failed")
+        }
+    }
 }
 
 final class Service: ObservableObject, Identifiable {
@@ -259,7 +275,8 @@ final class Service: ObservableObject, Identifiable {
             address = config.explicitAddress
         } catch {
             phase = .failed
-            append("\n启动失败　\(error.localizedDescription)\n请检查项目目录和启动命令。\n")
+            append(L("\n启动失败　\(error.localizedDescription)\n请检查项目目录和启动命令。\n",
+                     "\nFailed to start: \(error.localizedDescription)\nPlease check the project directory and command.\n"))
         }
     }
 
@@ -301,7 +318,9 @@ final class Service: ObservableObject, Identifiable {
             ready = false
             address = nil
             phase = wasStopped || code == 0 ? .stopped : .failed
-            append(wasStopped ? "\n服务已停止\n" : "\n进程已退出，退出码 \(code)\n")
+            append(wasStopped
+                   ? L("\n服务已停止\n", "\nService stopped\n")
+                   : L("\n进程已退出，退出码 \(code)\n", "\nProcess exited with code \(code)\n"))
             if restartRequested {
                 restartRequested = false
                 start()
@@ -409,7 +428,7 @@ final class Service: ObservableObject, Identifiable {
         if log.utf8.count > 512 * 1024 {
             let tail = String(decoding: log.utf8.suffix(384 * 1024), as: UTF8.self)
             let cut = tail.firstIndex(of: "\n").flatMap { tail.distance(from: tail.startIndex, to: $0) < 4096 ? tail.index(after: $0) : nil }
-            log = "… 较早的输出已省略 …\n" + tail[(cut ?? tail.startIndex)...]
+            log = L("… 较早的输出已省略 …\n", "… Earlier output omitted …\n") + tail[(cut ?? tail.startIndex)...]
         }
     }
 }

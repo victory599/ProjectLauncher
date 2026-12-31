@@ -3,6 +3,7 @@ import SwiftUI
 struct GroupSection: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     @EnvironmentObject private var drag: SidebarDrag
     @ViewState private var headerHovered = false
     @ViewState private var addHovered = false
@@ -18,6 +19,7 @@ struct GroupSection: View {
     private var isCollapsedDropTarget: Bool { drag.hoveredCollapsedGroup == group.id }
 
     var body: some View {
+        let _ = lang.isEnglish
         VStack(alignment: .leading, spacing: 0) {
             header
                 .trackSidebarFrame(.group(group.id))
@@ -37,7 +39,7 @@ struct GroupSection: View {
                             Button {
                                 list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
                             } label: {
-                                Label("添加服务或拖入此组", systemImage: "plus")
+                                Label(L("添加服务或拖入此组", "Add service or drop here"), systemImage: "plus")
                                     .font(.system(size: 12)).foregroundStyle(Color.muted)
                                     .frame(maxWidth: .infinity).frame(height: SidebarMetrics.emptyHeight)
                                     .background(Color(hex: 0xF7F9FC), in: RoundedRectangle(cornerRadius: 8))
@@ -93,12 +95,12 @@ struct GroupSection: View {
                         Image(systemName: group.isUngrouped ? "tray.fill" : "folder.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(group.isUngrouped ? Color.muted : Color.blueButton)
-                        Text(group.name)
+                        Text(group.displayName)
                             .lineLimit(1).truncationMode(.middle)
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(group.isUngrouped ? Color.ink.opacity(0.72) : Color.ink)
                         if group.isUngrouped {
-                            Text("默认")
+                            Text(L("默认", "Default"))
                                 .font(.system(size: 9.5, weight: .medium))
                                 .foregroundStyle(Color.muted)
                                 .padding(.horizontal, 5).padding(.vertical, 1.5)
@@ -120,7 +122,8 @@ struct GroupSection: View {
                     }
                     .pointerCursor()
                     .accessibilityAddTraits(.isButton)
-                    .help("\(group.name) · \(active) 个服务运行中")
+                    .help(L("\(group.displayName) · \(active) 个服务运行中",
+                            "\(group.displayName) · \(active) active"))
                 }
                 .modifier(GroupDragAreaIfMovable(group: group))
 
@@ -139,8 +142,10 @@ struct GroupSection: View {
                 .disabled(run != nil)
                 .opacity(run != nil ? 0.3 : (headerHovered || addHovered ? 1 : 0.72))
                 .onHover { addHovered = $0 }
-                .help(run != nil ? "取消启动任务后可添加服务" : "向「\(group.name)」添加服务")
-                .accessibilityLabel("向" + group.name + "添加服务")
+                .help(run != nil
+                      ? L("取消启动任务后可添加服务", "Cancel active launch before adding a service")
+                      : L("向「\(group.displayName)」添加服务", "Add service to \"\(group.displayName)\""))
+                .accessibilityLabel(L("向\(group.displayName)添加服务", "Add service to \(group.displayName)"))
 
                 Menu {
                     GroupMenuContent(group: group, list: list, onClearLogs: clearLogs)
@@ -149,8 +154,9 @@ struct GroupSection: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.muted)
                         .frame(width: 24, height: 24).contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().pointerCursor().help("更多分组操作")
-                    .accessibilityLabel("\(group.name)更多分组操作")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().pointerCursor()
+                    .help(L("更多分组操作", "More group actions"))
+                    .accessibilityLabel(L("\(group.displayName)更多分组操作", "More actions for \(group.displayName)"))
             }
 
             HStack(spacing: 5) {
@@ -165,25 +171,25 @@ struct GroupSection: View {
                     .foregroundStyle(Color.muted)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Color.white.opacity(0.72), in: Capsule())
-                }.pointerCursor(run == nil).disabled(run != nil).help("编辑分组")
+                }.pointerCursor(run == nil).disabled(run != nil).help(L("编辑分组", "Edit group"))
                 Spacer(minLength: 0)
                 if isCollapsedDropTarget {
-                    Label("松开移入", systemImage: "arrow.down.to.line")
+                    Label(L("松开移入", "Drop to move"), systemImage: "arrow.down.to.line")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.blueButton)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.blueButton.opacity(0.12), in: Capsule())
                 } else {
-                    action("启动本组", "play.fill", .blueButton, members.isEmpty || run != nil || active == members.count) {
+                    action(L("启动本组", "Start group"), "play.fill", .blueButton, members.isEmpty || run != nil || active == members.count) {
                         list.startGroup(group.id)
                     }
-                    action("重启本组", "arrow.clockwise", .ink, members.isEmpty || run != nil || active == 0) {
+                    action(L("重启本组", "Restart group"), "arrow.clockwise", .ink, members.isEmpty || run != nil || active == 0) {
                         list.startGroup(group.id, restart: true)
                     }
-                    action("停止本组", "stop.fill", .danger, active == 0 && run == nil) {
+                    action(L("停止本组", "Stop group"), "stop.fill", .danger, active == 0 && run == nil) {
                         list.stopGroup(group.id)
                     }
-                    action(clearedRecently ? "已清空本组日志" : "清空本组日志",
+                    action(clearedRecently ? L("已清空本组日志", "Group logs cleared") : L("清空本组日志", "Clear group logs"),
                            clearedRecently ? "checkmark" : "eraser",
                            clearedRecently ? Color(hex: 0x087C5B) : .muted,
                            !hasLogs && !clearedRecently) {
@@ -216,7 +222,8 @@ struct GroupSection: View {
                 .foregroundStyle(color).frame(width: 26, height: 24)
                 .background(Color.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0xDCE3EE)))
-        }.pointerCursor(!disabled).disabled(disabled).opacity(disabled ? 0.42 : 1).help(title).accessibilityLabel(title + " " + group.name)
+        }.pointerCursor(!disabled).disabled(disabled).opacity(disabled ? 0.42 : 1)
+            .help(title).accessibilityLabel(title + " " + group.displayName)
     }
 
     @ViewBuilder
@@ -226,25 +233,28 @@ struct GroupSection: View {
                 Button { list.selection = service.id } label: {
                     HStack(spacing: 6) {
                         Image(systemName: run.failure == nil ? "hourglass" : "exclamationmark.triangle.fill")
-                        Text(run.restarting ? "正在停止旧进程" : "\(run.index + 1)/\(run.members.count)  \(service.config.name)")
+                        Text(run.restarting
+                             ? L("正在停止旧进程", "Stopping existing processes")
+                             : "\(run.index + 1)/\(run.members.count)  \(service.config.name)")
                             .lineLimit(1).truncationMode(.middle)
                     }.font(.system(size: 12, weight: .medium))
                         .foregroundStyle(run.failure == nil ? Color.blueButton : Color.danger)
-                }.buttonStyle(.plain).pointerCursor().help("查看当前服务日志")
+                }.buttonStyle(.plain).pointerCursor().help(L("查看当前服务日志", "View current service logs"))
                 if let reason = run.failure {
                     Text(reason).font(.system(size: 12)).foregroundStyle(Color.danger)
                 } else if !run.restarting {
-                    Text("等待就绪 · " + (service.config.readiness ?? Readiness()).kind.title)
+                    Text(L("等待就绪 · ", "Waiting for readiness · ") + (service.config.readiness ?? Readiness()).kind.title)
                         .font(.system(size: 11)).foregroundStyle(Color.muted)
                 }
                 HStack(spacing: 6) {
                     if run.failure != nil {
-                        Button("重试") { list.resume(group.id, skipping: false) }
+                        Button(L("重试", "Retry")) { list.resume(group.id, skipping: false) }
                             .pointerCursor()
-                            .help("进程还在运行时重新检查，否则重新启动当前服务")
-                        Button("跳过") { list.resume(group.id, skipping: true) }.pointerCursor()
+                            .help(L("进程还在运行时重新检查，否则重新启动当前服务",
+                                    "Re-check if still running, or restart if exited"))
+                        Button(L("跳过", "Skip")) { list.resume(group.id, skipping: true) }.pointerCursor()
                     }
-                    Button("取消后续启动") { list.cancelLaunch(group.id) }.pointerCursor()
+                    Button(L("取消后续启动", "Cancel Remaining")) { list.cancelLaunch(group.id) }.pointerCursor()
                 }.controlSize(.small)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
@@ -284,12 +294,12 @@ struct GroupDragPreviewCard: View {
             Image(systemName: "folder.fill")
                 .font(.system(size: 13))
                 .foregroundStyle(Color.blueButton)
-            Text(group.name)
+            Text(group.displayName)
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
-            Text("\(active)/\(total) 服务")
+            Text(L("\(active)/\(total) 服务", "\(active)/\(total)"))
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(Color.blueButton)
                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -305,6 +315,7 @@ struct GroupDragPreviewCard: View {
 struct GroupMenuContent: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     var onClearLogs: (() -> Void)?
     var onExpandSidebar: (() -> Void)?
 
@@ -315,40 +326,41 @@ struct GroupMenuContent: View {
     private var canDelete: Bool { !group.isUngrouped && run == nil && active == 0 }
 
     var body: some View {
-        Button("启动本组") { list.startGroup(group.id) }
+        let _ = lang.isEnglish
+        Button(L("启动本组", "Start Group")) { list.startGroup(group.id) }
             .disabled(members.isEmpty || run != nil || active == members.count)
-        Button("重启本组") { list.startGroup(group.id, restart: true) }
+        Button(L("重启本组", "Restart Group")) { list.startGroup(group.id, restart: true) }
             .disabled(members.isEmpty || run != nil || active == 0)
-        Button("停止本组") { list.stopGroup(group.id) }
+        Button(L("停止本组", "Stop Group")) { list.stopGroup(group.id) }
             .disabled(active == 0 && run == nil)
-        Button("清空本组日志") {
+        Button(L("清空本组日志", "Clear Group Logs")) {
             if let onClearLogs { onClearLogs() } else { list.clearGroupLogs(group.id) }
         }.disabled(!hasLogs)
 
         Divider()
 
-        Button("添加服务…") {
+        Button(L("添加服务…", "Add Service…")) {
             list.editing = ServiceConfig(groupID: group.isUngrouped ? nil : group.id)
         }.disabled(run != nil)
-        Button("编辑分组…") { list.editingGroup = group }.disabled(run != nil)
+        Button(L("编辑分组…", "Edit Group…")) { list.editingGroup = group }.disabled(run != nil)
 
         if let index = list.groups.firstIndex(where: { $0.id == group.id }), !group.isUngrouped {
             Divider()
-            Button("上移") {
+            Button(L("上移", "Move Up")) {
                 list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index - 1].id, after: false) }
             }.disabled(index == 0)
-            Button("下移") {
+            Button(L("下移", "Move Down")) {
                 list.perform { try list.moveGroup(group.id, relativeTo: list.groups[index + 1].id, after: true) }
             }.disabled(index + 2 >= list.groups.count)
             Divider()
-            Button("删除分组…", role: .destructive) {
+            Button(L("删除分组…", "Delete Group…"), role: .destructive) {
                 list.deletingGroup = group
             }.disabled(!canDelete)
         }
 
         if let onExpandSidebar {
             Divider()
-            Button("展开侧边栏", action: onExpandSidebar)
+            Button(L("展开侧边栏", "Expand Sidebar"), action: onExpandSidebar)
         }
     }
 }
@@ -356,21 +368,23 @@ struct GroupMenuContent: View {
 struct ServiceMoveMenu: View {
     let service: Service
     let list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     var body: some View {
+        let _ = lang.isEnglish
         let id = service.config.groupKey
         let members = list.members(of: id)
         if let index = members.firstIndex(where: { $0.id == service.id }) {
-            Button("上移") {
+            Button(L("上移", "Move Up")) {
                 list.perform { try list.moveService(service.id, to: id, relativeTo: members[index - 1].id) }
             }.disabled(index == 0)
-            Button("下移") {
+            Button(L("下移", "Move Down")) {
                 list.perform { try list.moveService(service.id, to: id, relativeTo: members[index + 1].id, after: true) }
             }.disabled(index + 1 == members.count)
         }
         if list.groups.count > 1 {
-            Menu("移到分组") {
+            Menu(L("移到分组", "Move to Group")) {
                 ForEach(list.groups.filter { $0.id != id }) { group in
-                    Button(group.name) { list.perform { try list.moveService(service.id, to: group.id) } }
+                    Button(group.displayName) { list.perform { try list.moveService(service.id, to: group.id) } }
                 }
             }
         }

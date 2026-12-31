@@ -90,6 +90,7 @@ func check() throws {
     try checkConfiguration(in: folder)
     try testGroups(folder)
     try testJavaSupport(folder)
+    try testLocalization()
     try require(list.services.isEmpty, "unexpected built-in services")
     let testService = ServiceConfig(name: "Test", directory: folder.path, command: """
         printf '\\033[32m终端就绪\\033[0m\\n'; echo stderr >&2

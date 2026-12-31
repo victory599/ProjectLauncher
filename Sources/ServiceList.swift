@@ -63,7 +63,8 @@ final class ServiceList: ObservableObject {
             selection = services.first?.id
         } catch {
             canSave = false
-            message = "无法读取 \(file.path)，已保留原文件。请修复后再打开应用。\n\(error.localizedDescription)"
+            message = L("无法读取 \(file.path)，已保留原文件。请修复后再打开应用。\n\(error.localizedDescription)",
+                        "Failed to read \(file.path). The original file was preserved. Please fix it before reopening.\n\(error.localizedDescription)")
         }
     }
 
@@ -124,18 +125,28 @@ final class ServiceList: ObservableObject {
     }
 
     private func requireIdle(_ group: UUID) throws {
-        if runs[group] != nil { throw LauncherIssue("请先取消该组的启动任务，再调整分组或顺序。") }
+        if runs[group] != nil {
+            throw LauncherIssue(L("请先取消该组的启动任务，再调整分组或顺序。",
+                                  "Please cancel the group's active launch task before editing or reordering."))
+        }
     }
 
     func saveGroup(_ group: ServiceGroup) throws {
         var entry = group
         entry.name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if entry.isUngrouped { entry.name = ServiceGroup.ungrouped.name }
-        guard !entry.name.isEmpty else { throw LauncherIssue("请输入分组名称") }
-        if groups.contains(where: { $0.id != entry.id && $0.name.caseInsensitiveCompare(entry.name) == .orderedSame }) {
-            throw LauncherIssue("分组名称已存在")
+        guard !entry.name.isEmpty else { throw LauncherIssue(L("请输入分组名称", "Please enter a group name")) }
+        if groups.contains(where: {
+            $0.id != entry.id && (
+                $0.name.caseInsensitiveCompare(entry.name) == .orderedSame ||
+                ($0.isUngrouped && entry.name.caseInsensitiveCompare("Ungrouped") == .orderedSame)
+            )
+        }) {
+            throw LauncherIssue(L("分组名称已存在", "A group with this name already exists"))
         }
-        guard (1...3600).contains(entry.timeout) else { throw LauncherIssue("启动超时范围为 1–3600 秒") }
+        guard (1...3600).contains(entry.timeout) else {
+            throw LauncherIssue(L("启动超时范围为 1–3600 秒", "Startup timeout must be between 1 and 3600 seconds"))
+        }
         try requireIdle(entry.id)
         var next = config
         if let index = next.groups.firstIndex(where: { $0.id == entry.id }) {
@@ -158,7 +169,7 @@ final class ServiceList: ObservableObject {
         guard id != ServiceGroup.ungrouped.id else { return }
         try requireIdle(id)
         guard !members(of: id).contains(where: \.active) else {
-            throw LauncherIssue("请先停止组内运行中的服务")
+            throw LauncherIssue(L("请先停止组内运行中的服务", "Please stop running services in this group first"))
         }
         var next = config
         next.groups.removeAll { $0.id == id }
@@ -202,10 +213,12 @@ final class ServiceList: ObservableObject {
         let entry = config.normalized
         if let issue = entry.issue(among: services.map(\.config)) { throw LauncherIssue(issue) }
         var next = self.config
-        guard let g = groups.firstIndex(where: { $0.id == entry.groupKey }) else { throw LauncherIssue("分组不存在") }
+        guard let g = groups.firstIndex(where: { $0.id == entry.groupKey }) else {
+            throw LauncherIssue(L("分组不存在", "Group does not exist"))
+        }
         if let index = services.firstIndex(where: { $0.id == entry.id }) {
             let original = services[index]
-            guard !original.active else { throw LauncherIssue("请先停止服务") }
+            guard !original.active else { throw LauncherIssue(L("请先停止服务", "Please stop the service first")) }
             if original.config.groupKey != entry.groupKey {
                 try requireIdle(original.config.groupKey)
                 try requireIdle(entry.groupKey)

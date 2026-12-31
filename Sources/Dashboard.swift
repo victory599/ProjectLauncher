@@ -84,6 +84,7 @@ struct Dashboard: View {
     private static let minDetailWidth: CGFloat = 480
 
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     @StateObject private var drag = SidebarDrag()
     @GestureState private var gestureActive = false
     @AppStorage("sidebarWidth") private var sidebarWidth: Double = Double(defaultSidebarWidth)
@@ -99,6 +100,7 @@ struct Dashboard: View {
     }
 
     var body: some View {
+        let _ = lang.isEnglish
         GeometryReader { geometry in
             let maxAllowed = max(Self.minSidebarWidth, min(Self.maxSidebarWidth, geometry.size.width - Self.minDetailWidth))
             let clampedWidth = min(max(CGFloat(sidebarWidth), Self.minSidebarWidth), maxAllowed)
@@ -113,8 +115,8 @@ struct Dashboard: View {
                         HStack(spacing: 10) {
                             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 39, height: 39)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(launcherName).font(.system(size: 18, weight: .semibold)).lineLimit(1)
-                                Text(productName).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted).lineLimit(1)
+                                Text(L(launcherName, productName)).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+                                Text(L(productName, "Local Service Manager")).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.muted).lineLimit(1)
                             }
                             Spacer(minLength: 4)
                             Button { toggleSidebar() } label: {
@@ -129,12 +131,12 @@ struct Dashboard: View {
                             .buttonStyle(.plain)
                             .pointerCursor()
                             .keyboardShortcut("\\", modifiers: .command)
-                            .help("收起侧边栏 (⌘\\)")
-                            .accessibilityLabel("收起侧边栏")
+                            .help(L("收起侧边栏 (⌘\\)", "Collapse Sidebar (⌘\\)"))
+                            .accessibilityLabel(L("收起侧边栏", "Collapse Sidebar"))
                         }
                         .padding(.horizontal, 17).padding(.top, 44)
                         HStack(spacing: 7) {
-                            Text("服务列表").font(.system(size: 13, weight: .medium))
+                            Text(L("服务列表", "Services")).font(.system(size: 13, weight: .medium))
                             Text("\(list.services.count)").font(.system(size: 12, weight: .medium))
                                 .padding(.horizontal, 6).padding(.vertical, 1)
                                 .background(Color(hex: 0xDFE6F0), in: Capsule())
@@ -142,12 +144,14 @@ struct Dashboard: View {
                             Button { list.editingGroup = ServiceGroup() } label: {
                                 Image(systemName: "folder.badge.plus").font(.system(size: 16, weight: .medium))
                                     .frame(width: 30, height: 26).contentShape(Rectangle())
-                            }.buttonStyle(.plain).pointerCursor().help("新建分组 (⇧⌘N)").accessibilityLabel("新建分组")
+                            }.buttonStyle(.plain).pointerCursor()
+                                .help(L("新建分组 (⇧⌘N)", "New Group (⇧⌘N)")).accessibilityLabel(L("新建分组", "New Group"))
                             Button { list.editing = ServiceConfig() } label: {
                                 Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
                                     .frame(width: 26, height: 26).background(.white, in: RoundedRectangle(cornerRadius: 7))
                                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(hex: 0xD7E0EC)))
-                            }.buttonStyle(.plain).pointerCursor().help("添加服务 (⌘N)").accessibilityLabel("添加服务").keyboardShortcut("n")
+                            }.buttonStyle(.plain).pointerCursor()
+                                .help(L("添加服务 (⌘N)", "Add Service (⌘N)")).accessibilityLabel(L("添加服务", "Add Service")).keyboardShortcut("n")
                         }
                         .foregroundStyle(Color.muted).padding(.horizontal, 21).padding(.top, 24).padding(.bottom, 10)
                         ScrollViewReader { proxy in
@@ -197,16 +201,16 @@ struct Dashboard: View {
                                     pulsing: startingCount > 0
                                 )
                                 Text(startingCount > 0
-                                     ? "\(runningCount) 运行中 · \(startingCount) 启动中"
-                                     : "\(list.active.count) / \(list.services.count) 运行中")
+                                     ? L("\(runningCount) 运行中 · \(startingCount) 启动中", "\(runningCount) running · \(startingCount) starting")
+                                     : L("\(list.active.count) / \(list.services.count) 运行中", "\(list.active.count) / \(list.services.count) running"))
                                     .font(.system(size: 12)).foregroundStyle(Color.muted)
                             }
                             HStack(spacing: 8) {
                                 Button { list.startAll() } label: {
-                                    HStack(spacing: 5) { Image(systemName: "play.fill"); Text("全部启动") }.frame(maxWidth: .infinity)
+                                    HStack(spacing: 5) { Image(systemName: "play.fill"); Text(L("全部启动", "Start All")) }.frame(maxWidth: .infinity)
                                 }.disabled(list.active.count == list.services.count)
                                 Button { list.stopAll() } label: {
-                                    HStack(spacing: 5) { Image(systemName: "stop.fill"); Text("全部停止") }.frame(maxWidth: .infinity)
+                                    HStack(spacing: 5) { Image(systemName: "stop.fill"); Text(L("全部停止", "Stop All")) }.frame(maxWidth: .infinity)
                                 }.disabled(list.active.isEmpty && !list.hasLaunches)
                             }.buttonStyle(ActionStyle(small: true))
                         }.padding(.horizontal, 18).padding(.bottom, 22)
@@ -235,11 +239,12 @@ struct Dashboard: View {
                         Image(systemName: "folder.badge.plus").font(.system(size: 34, weight: .medium))
                             .foregroundStyle(Color.blueButton).frame(width: 80, height: 80)
                             .background(Color(hex: 0xEBF2FF), in: RoundedRectangle(cornerRadius: 22))
-                        Text("添加第一个服务").font(.system(size: 22, weight: .semibold)).padding(.top, 6)
-                        Text("选择项目目录，填写启动命令。不同项目的服务可以同时运行。")
+                        Text(L("添加第一个服务", "Add Your First Service")).font(.system(size: 22, weight: .semibold)).padding(.top, 6)
+                        Text(L("选择项目目录，填写启动命令。不同项目的服务可以同时运行。",
+                               "Pick a project directory or JAR file and set a startup command. Multiple services can run at once."))
                             .font(.system(size: 14)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
                         Button { list.editing = ServiceConfig() } label: {
-                            Label("添加服务", systemImage: "plus")
+                            Label(L("添加服务", "Add Service"), systemImage: "plus")
                         }.buttonStyle(ActionStyle(fill: .blueButton)).padding(.top, 8)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -254,27 +259,28 @@ struct Dashboard: View {
         .disabled(list.quitting)
         .sheet(item: $list.editing) { config in ServiceEditor(list: list, draft: config) }
         .sheet(item: $list.editingGroup) { group in GroupEditor(list: list, draft: group) }
-        .alert("操作未完成", isPresented: Binding(get: { list.message != nil }, set: { if !$0 { list.message = nil } })) {
-            Button("知道了") { list.message = nil }
+        .alert(L("操作未完成", "Action Not Completed"), isPresented: Binding(get: { list.message != nil }, set: { if !$0 { list.message = nil } })) {
+            Button(L("知道了", "OK")) { list.message = nil }
         } message: { Text(list.message ?? "") }
-        .alert("移除「\(list.deleting?.name ?? "")」？",
+        .alert(L("移除「\(list.deleting?.name ?? "")」？", "Remove \"\(list.deleting?.name ?? "")\"?"),
                isPresented: Binding(get: { list.deleting != nil }, set: { if !$0 { list.deleting = nil } })) {
-            Button("移除", role: .destructive) {
+            Button(L("移除", "Remove"), role: .destructive) {
                 if let id = list.deleting?.id { list.perform { try list.remove(id) } }
             }
-            Button("取消", role: .cancel) { list.deleting = nil }
-        } message: { Text("只从启动器中移除，项目文件会保留。") }
-        .alert("删除「\(list.deletingGroup?.name ?? "")」分组？",
+            Button(L("取消", "Cancel"), role: .cancel) { list.deleting = nil }
+        } message: { Text(L("只从启动器中移除，项目文件会保留。", "Only removed from the launcher. Project files stay intact.")) }
+        .alert(L("删除「\(list.deletingGroup?.displayName ?? "")」分组？", "Delete group \"\(list.deletingGroup?.displayName ?? "")\"?"),
                isPresented: Binding(get: { list.deletingGroup != nil }, set: { if !$0 { list.deletingGroup = nil } })) {
-            Button("删除分组", role: .destructive) {
+            Button(L("删除分组", "Delete Group"), role: .destructive) {
                 if let id = list.deletingGroup?.id { list.perform { try list.removeGroup(id) } }
             }
-            Button("取消", role: .cancel) { list.deletingGroup = nil }
+            Button(L("取消", "Cancel"), role: .cancel) { list.deletingGroup = nil }
         } message: {
             let count = list.deletingGroup.map { list.members(of: $0.id).count } ?? 0
             Text(count == 0
-                 ? "将删除该分组，项目文件会保留。"
-                 : "将同时从启动器中移除该分组下的 \(count) 个服务，项目文件会保留。")
+                 ? L("将删除该分组，项目文件会保留。", "This group will be removed. Project files stay intact.")
+                 : L("将同时从启动器中移除该分组下的 \(count) 个服务，项目文件会保留。",
+                     "This will also remove \(count) service(s) in this group from the launcher. Project files stay intact."))
         }
     }
 }
@@ -312,13 +318,18 @@ private struct DragFloatingPreview: View {
 private struct ServiceDragPreviewRow: View {
     @ObservedObject var service: Service
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     private var run: GroupLaunch? { list.launch(in: service.config.groupKey) }
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
     private var status: String {
-        if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
-        if waiting { return service.phase == .starting ? "启动中" : "等待就绪" }
-        if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) { return "排队中" }
-        return service.phase.rawValue
+        if waiting && run?.failure != nil {
+            return service.active ? L("未就绪 · 进程仍在运行", "Not ready · still running") : service.phase.title
+        }
+        if waiting { return service.phase == .starting ? L("启动中", "Starting") : L("等待就绪", "Waiting") }
+        if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) {
+            return L("排队中", "Queued")
+        }
+        return service.phase.title
     }
     private var dotColor: Color {
         if waiting && run?.failure != nil { return .danger }
@@ -374,6 +385,7 @@ struct ServiceRow: View {
     @ObservedObject var service: Service
     @ObservedObject var list: ServiceList
     let selected: Bool
+    @ObservedObject private var lang = AppLanguage.shared
     @EnvironmentObject private var drag: SidebarDrag
     @ViewState private var hovered = false
     @ViewState private var deleteHovered = false
@@ -384,10 +396,14 @@ struct ServiceRow: View {
     private var canRestart: Bool { (service.phase == .starting || service.phase == .running) && run == nil }
     private var isBeingDragged: Bool { drag.activeItem == .service(service.id) }
     private var status: String {
-        if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
-        if waiting { return service.phase == .starting ? "启动中" : "等待就绪" }
-        if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) { return "排队中" }
-        return service.phase.rawValue
+        if waiting && run?.failure != nil {
+            return service.active ? L("未就绪 · 进程仍在运行", "Not ready · still running") : service.phase.title
+        }
+        if waiting { return service.phase == .starting ? L("启动中", "Starting") : L("等待就绪", "Waiting") }
+        if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) {
+            return L("排队中", "Queued")
+        }
+        return service.phase.title
     }
     private var dotColor: Color {
         if waiting && run?.failure != nil { return .danger }
@@ -457,8 +473,8 @@ struct ServiceRow: View {
                 .padding(.trailing, 4)
                 .pointerCursor(canToggle)
                 .disabled(!canToggle)
-                .help((service.active ? "停止 " : "启动 ") + service.config.name)
-                .accessibilityLabel((service.active ? "停止 " : "启动 ") + service.config.name)
+                .help((service.active ? L("停止 ", "Stop ") : L("启动 ", "Start ")) + service.config.name)
+                .accessibilityLabel((service.active ? L("停止 ", "Stop ") : L("启动 ", "Start ")) + service.config.name)
                 Button {
                     list.selection = service.id
                     service.stop(restart: true)
@@ -473,8 +489,11 @@ struct ServiceRow: View {
                 .pointerCursor(canRestart)
                 .disabled(!canRestart)
                 .opacity(canRestart ? 1 : (hovered || selected ? 0.35 : 0.22))
-                .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "启动中或运行中可重启"))
-                .accessibilityLabel("重启 " + service.config.name)
+                .help(canRestart
+                      ? L("重启 ", "Restart ") + service.config.name
+                      : (run != nil ? L("启动任务进行中，暂不可重启", "Cannot restart while group launch is active")
+                         : L("启动中或运行中可重启", "Available while starting or running")))
+                .accessibilityLabel(L("重启 ", "Restart ") + service.config.name)
                 Button {
                     list.deleting = service.config
                 } label: {
@@ -490,8 +509,11 @@ struct ServiceRow: View {
                 .opacity(canDelete ? (hovered || selected || deleteHovered ? 0.92 : 0.36) : (hovered || selected ? 0.25 : 0.12))
                 .onHover { deleteHovered = $0 }
                 .padding(.trailing, 6)
-                .help(service.active ? "停止后可移除" : (run != nil ? "取消启动任务后可移除" : "移除 " + service.config.name))
-                .accessibilityLabel("移除 " + service.config.name)
+                .help(service.active
+                      ? L("停止后可移除", "Stop service before removing")
+                      : (run != nil ? L("取消启动任务后可移除", "Cancel active launch before removing")
+                         : L("移除 ", "Remove ") + service.config.name))
+                .accessibilityLabel(L("移除 ", "Remove ") + service.config.name)
             }
             .buttonStyle(.plain)
             .frame(height: SidebarMetrics.serviceHeight)
@@ -501,22 +523,22 @@ struct ServiceRow: View {
                 .strokeBorder(selected ? Color(hex: 0xBDD5FA) : .clear, lineWidth: 1))
             .onHover { hovered = $0 }
             .contextMenu {
-                Button(service.active ? "停止服务" : "启动服务") {
+                Button(service.active ? L("停止服务", "Stop Service") : L("启动服务", "Start Service")) {
                     list.selection = service.id
                     list.toggle(service)
                 }.disabled(!canToggle)
-                Button("重启服务") {
+                Button(L("重启服务", "Restart Service")) {
                     list.selection = service.id
                     service.stop(restart: true)
                 }.disabled(!canRestart)
-                Button("清空日志") { service.clear() }.disabled(service.log.isEmpty)
+                Button(L("清空日志", "Clear Logs")) { service.clear() }.disabled(service.log.isEmpty)
                 Divider()
-                Button("编辑服务…") { list.editing = service.config }.disabled(service.active)
-                Button("在访达中打开") { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
+                Button(L("编辑服务…", "Edit Service…")) { list.editing = service.config }.disabled(service.active)
+                Button(L("在访达中打开", "Reveal in Finder")) { NSWorkspace.shared.open(URL(fileURLWithPath: service.config.directory, isDirectory: true)) }
                 Divider()
                 ServiceMoveMenu(service: service, list: list)
                 Divider()
-                Button("移除服务…", role: .destructive) { list.deleting = service.config }.disabled(!canDelete)
+                Button(L("移除服务…", "Remove Service…"), role: .destructive) { list.deleting = service.config }.disabled(!canDelete)
             }
         }
     }
@@ -525,16 +547,18 @@ struct ServiceRow: View {
 private struct ServiceDetail: View {
     @ObservedObject var service: Service
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     private var group: ServiceGroup? { list.groups.first { $0.id == service.config.groupKey } }
     private var canDelete: Bool { !service.active && list.launch(in: service.config.groupKey) == nil }
     var body: some View {
+        let _ = lang.isEnglish
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text(service.config.name).font(.system(size: 24, weight: .semibold)).lineLimit(1)
                     .truncationMode(.middle).help(service.config.name)
                 HStack(spacing: 6) {
                     StatusDot(color: service.phase.dot, size: 7, pulsing: service.phase == .starting)
-                    Text(service.phase.rawValue).font(.system(size: 12, weight: .medium))
+                    Text(service.phase.title).font(.system(size: 12, weight: .medium))
                 }.foregroundStyle(service.phase.tint).padding(.vertical, 5).padding(.horizontal, 10)
                     .background(service.phase.tint.opacity(0.10), in: Capsule()).fixedSize()
                 Spacer(minLength: 4)
@@ -544,24 +568,27 @@ private struct ServiceDetail: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: service.active ? "stop.fill" : "play.fill").font(.system(size: 12))
-                        Text(service.active ? "停止服务" : "启动服务")
+                        Text(service.active ? L("停止服务", "Stop") : L("启动服务", "Start"))
                     }
                 }
                 .fixedSize().buttonStyle(ActionStyle(fill: service.active ? .danger : .blueButton))
-                .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil)).keyboardShortcut("r").help("启动或停止当前服务 (⌘R)")
+                .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil)).keyboardShortcut("r")
+                .help(L("启动或停止当前服务 (⌘R)", "Start or stop current service (⌘R)"))
                 Button { service.stop(restart: true) } label: {
-                    HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text("重启") }
+                    HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text(L("重启", "Restart")) }
                 }.buttonStyle(ActionStyle()).disabled(!canRestart).fixedSize()
-                    .help(canRestart ? "重启当前服务" : "启动中或运行中可重启")
+                    .help(canRestart ? L("重启当前服务", "Restart current service") : L("启动中或运行中可重启", "Available while starting or running"))
                 Rectangle().fill(Color(hex: 0xDCE3EE)).frame(width: 1, height: 20).padding(.horizontal, 2)
                 Button { list.editing = service.config } label: {
                     Image(systemName: "pencil").font(.system(size: 15))
                 }.buttonStyle(ActionStyle()).disabled(service.active)
-                    .help(service.active ? "停止后可编辑" : "编辑服务").accessibilityLabel("编辑服务")
+                    .help(service.active ? L("停止后可编辑", "Stop service before editing") : L("编辑服务", "Edit service"))
+                    .accessibilityLabel(L("编辑服务", "Edit service"))
                 Button { list.deleting = service.config } label: {
                     Image(systemName: "trash").font(.system(size: 14))
                 }.buttonStyle(ActionStyle(tint: .danger)).disabled(!canDelete)
-                    .help(service.active ? "停止后可移除" : "移除服务").accessibilityLabel("移除服务")
+                    .help(service.active ? L("停止后可移除", "Stop service before removing") : L("移除服务", "Remove service"))
+                    .accessibilityLabel(L("移除服务", "Remove service"))
             }
             HStack(spacing: 14) {
                 if let group {
@@ -569,7 +596,7 @@ private struct ServiceDetail: View {
                         Image(systemName: group.isUngrouped ? "tray.fill" : "folder.fill")
                             .font(.system(size: 11))
                             .foregroundStyle(group.isUngrouped ? Color.muted : Color.blueButton)
-                        Text(group.name)
+                        Text(group.displayName)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Color.ink.opacity(0.8))
                     }
@@ -586,7 +613,8 @@ private struct ServiceDetail: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                .foregroundStyle(Color.muted).pointerCursor().help("在访达中打开 \(service.config.directory)")
+                .foregroundStyle(Color.muted).pointerCursor()
+                .help(L("在访达中打开 \(service.config.directory)", "Reveal \(service.config.directory) in Finder"))
                 Spacer(minLength: 0)
                 if let url = service.address {
                     Button { NSWorkspace.shared.open(url) } label: {
@@ -594,7 +622,8 @@ private struct ServiceDetail: View {
                             Image(systemName: "arrow.up.right.square")
                             Text(url.absoluteString).lineLimit(1).truncationMode(.tail)
                         }
-                    }.foregroundStyle(Color.blueButton).pointerCursor().help("在浏览器中打开 \(url.absoluteString)")
+                    }.foregroundStyle(Color.blueButton).pointerCursor()
+                        .help(L("在浏览器中打开 \(url.absoluteString)", "Open \(url.absoluteString) in browser"))
                 }
             }.buttonStyle(.plain).font(.system(size: 13)).padding(.top, 12)
             Console(service: service).padding(.top, 23)
@@ -604,6 +633,7 @@ private struct ServiceDetail: View {
 
 private struct ServiceEditor: View {
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     @ViewState var draft: ServiceConfig
     @ViewState private var error: String?
     @ViewState private var confirm = false
@@ -612,32 +642,35 @@ private struct ServiceEditor: View {
     private var existing: Bool { list.services.contains { $0.id == draft.id } }
 
     var body: some View {
+        let _ = lang.isEnglish
         VStack(alignment: .leading, spacing: 14) {
-            Text(existing ? "编辑服务" : "添加服务").font(.system(size: 21, weight: .semibold))
+            Text(existing ? L("编辑服务", "Edit Service") : L("添加服务", "Add Service"))
+                .font(.system(size: 21, weight: .semibold))
             VStack(alignment: .leading, spacing: 7) {
-                Text("服务名称")
-                TextField("例如：商城后台", text: $draft.name)
+                Text(L("服务名称", "Service Name"))
+                TextField(L("例如：商城后台", "e.g. Admin Dashboard"), text: $draft.name)
             }
-            Picker("所属分组", selection: $draft.groupID) {
+            Picker(L("所属分组", "Group"), selection: $draft.groupID) {
                 ForEach(list.groups) { group in
-                    Text(group.name).tag(group.isUngrouped ? nil as UUID? : Optional(group.id))
+                    Text(group.displayName).tag(group.isUngrouped ? nil as UUID? : Optional(group.id))
                 }
             }.pointerCursor()
             VStack(alignment: .leading, spacing: 7) {
-                Text("项目目录 / JAR")
+                Text(L("项目目录 / JAR", "Project Directory / JAR"))
                 HStack {
-                    TextField("选择项目文件夹，或点击右侧选 JAR", text: $draft.directory)
-                    Button("选择目录…") { pickDirectory() }.pointerCursor()
-                    Button("选 JAR…") { pickJar() }.pointerCursor()
+                    TextField(L("选择项目文件夹，或点击右侧选 JAR", "Pick a project folder or JAR file"), text: $draft.directory)
+                    Button(L("选择目录…", "Folder…")) { pickDirectory() }.pointerCursor()
+                    Button(L("选 JAR…", "JAR…")) { pickJar() }.pointerCursor()
                 }
             }
             VStack(alignment: .leading, spacing: 7) {
-                Text("启动命令")
+                Text(L("启动命令", "Startup Command"))
                 HStack {
-                    TextField("输入启动命令", text: $draft.command).font(.system(size: 14, design: .monospaced))
-                    Menu("常用命令") {
+                    TextField(L("输入启动命令", "Enter startup command"), text: $draft.command)
+                        .font(.system(size: 14, design: .monospaced))
+                    Menu(L("常用命令", "Presets")) {
                         if !detectedCommands.isEmpty {
-                            Section("当前目录识别") {
+                            Section(L("当前目录识别", "Detected in Folder")) {
                                 ForEach(detectedCommands, id: \.self) { command in
                                     Button(command) {
                                         draft.command = command
@@ -647,7 +680,7 @@ private struct ServiceEditor: View {
                             }
                         }
                         Section("Java / Spring Boot") {
-                            Button("选择 .jar 文件…") { pickJar() }
+                            Button(L("选择 .jar 文件…", "Pick .jar File…")) { pickJar() }
                             ForEach(ServiceConfig.javaCommands, id: \.self) { command in
                                 Button(command) {
                                     draft.command = command
@@ -655,7 +688,7 @@ private struct ServiceEditor: View {
                                 }
                             }
                         }
-                        Section("前端 / Node.js") {
+                        Section(L("前端 / Node.js", "Frontend / Node.js")) {
                             ForEach(ServiceConfig.commonCommands, id: \.self) { command in
                                 Button(command) {
                                     draft.command = command
@@ -665,7 +698,8 @@ private struct ServiceEditor: View {
                         }
                     }.fixedSize().pointerCursor()
                 }
-                Text("支持直接选择 .jar 文件自动填入 java -jar 命令，或自行输入前台启动命令。")
+                Text(L("支持直接选择 .jar 文件自动填入 java -jar 命令，或自行输入前台启动命令。",
+                       "Pick a .jar file to auto-fill java -jar, or enter any trusted foreground command."))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -673,11 +707,12 @@ private struct ServiceEditor: View {
             if let error { Text(error).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if existing {
-                    Button("移除服务", role: .destructive) { confirm = true }.foregroundStyle(Color.danger).pointerCursor()
+                    Button(L("移除服务", "Remove Service"), role: .destructive) { confirm = true }
+                        .foregroundStyle(Color.danger).pointerCursor()
                 }
                 Spacer()
-                Button("取消") { list.editing = nil }.keyboardShortcut(.cancelAction).pointerCursor()
-                Button(existing ? "保存" : "添加") {
+                Button(L("取消", "Cancel")) { list.editing = nil }.keyboardShortcut(.cancelAction).pointerCursor()
+                Button(existing ? L("保存", "Save") : L("添加", "Add")) {
                     do { try list.save(draft) } catch { self.error = error.localizedDescription }
                 }.keyboardShortcut(.defaultAction).pointerCursor()
             }
@@ -685,13 +720,13 @@ private struct ServiceEditor: View {
         .onAppear { refreshDetectedCommands(autoFill: false) }
         .onChange(of: draft.directory) { _, _ in refreshDetectedCommands(autoFill: !existing) }
         .textFieldStyle(.roundedBorder).controlSize(.large)
-        .padding(24).frame(width: 506)
-        .alert("移除这个服务？", isPresented: $confirm) {
-            Button("移除", role: .destructive) {
+        .padding(24).frame(width: 520)
+        .alert(L("移除这个服务？", "Remove this service?"), isPresented: $confirm) {
+            Button(L("移除", "Remove"), role: .destructive) {
                 do { try list.remove(draft.id) } catch { self.error = error.localizedDescription }
             }
-            Button("取消", role: .cancel) {}
-        } message: { Text("只从启动器中移除，项目文件会保留。") }
+            Button(L("取消", "Cancel"), role: .cancel) {}
+        } message: { Text(L("只从启动器中移除，项目文件会保留。", "Only removed from the launcher. Project files stay intact.")) }
     }
 
     private func pickDirectory() {
@@ -699,7 +734,7 @@ private struct ServiceEditor: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "选择目录"
+        panel.prompt = L("选择目录", "Choose Folder")
         if !draft.directory.isEmpty {
             panel.directoryURL = URL(fileURLWithPath: draft.directory)
         }
@@ -714,7 +749,7 @@ private struct ServiceEditor: View {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "选择 JAR"
+        panel.prompt = L("选择 JAR", "Choose JAR")
         if let jarType = UTType(filenameExtension: "jar") {
             panel.allowedContentTypes = [jarType]
         }
@@ -821,7 +856,7 @@ private struct SplitDivider: View {
                             .onChanged { value in onDragChanged(value.translation.width) }
                             .onEnded { _ in onDragEnded() }
                     )
-                    .help("拖动调整侧边栏宽度，双击恢复默认")
+                    .help(L("拖动调整侧边栏宽度，双击恢复默认", "Drag to resize sidebar, double-click to reset"))
             }
             .zIndex(10)
             .onChange(of: active) { _, next in
@@ -949,6 +984,7 @@ private struct ThinScrollbarEnabler: NSViewRepresentable {
 
 private struct CollapsedSidebarRail: View {
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     let expand: () -> Void
 
     private var visibleGroups: [ServiceGroup] {
@@ -956,6 +992,7 @@ private struct CollapsedSidebarRail: View {
     }
 
     var body: some View {
+        let _ = lang.isEnglish
         VStack(spacing: 0) {
             Button(action: expand) {
                 Image(systemName: "sidebar.left")
@@ -969,8 +1006,8 @@ private struct CollapsedSidebarRail: View {
             .buttonStyle(.plain)
             .pointerCursor()
             .keyboardShortcut("\\", modifiers: .command)
-            .help("展开侧边栏 (⌘\\)")
-            .accessibilityLabel("展开侧边栏")
+            .help(L("展开侧边栏 (⌘\\)", "Expand Sidebar (⌘\\)"))
+            .accessibilityLabel(L("展开侧边栏", "Expand Sidebar"))
             .padding(.top, 44)
             .padding(.bottom, 14)
 
@@ -1002,8 +1039,8 @@ private struct CollapsedSidebarRail: View {
                         .foregroundStyle(Color.muted)
                 }
                 .help(startingCount > 0
-                      ? "\(runningCount) 运行中 · \(startingCount) 启动中"
-                      : "\(list.active.count) / \(list.services.count) 运行中")
+                      ? L("\(runningCount) 运行中 · \(startingCount) 启动中", "\(runningCount) running · \(startingCount) starting")
+                      : L("\(list.active.count) / \(list.services.count) 运行中", "\(list.active.count) / \(list.services.count) running"))
 
                 HStack(spacing: 6) {
                     let canStartAll = list.active.count < list.services.count
@@ -1019,8 +1056,8 @@ private struct CollapsedSidebarRail: View {
                     .pointerCursor(canStartAll)
                     .disabled(!canStartAll)
                     .opacity(canStartAll ? 1 : 0.42)
-                    .help("全部启动")
-                    .accessibilityLabel("全部启动")
+                    .help(L("全部启动", "Start All"))
+                    .accessibilityLabel(L("全部启动", "Start All"))
 
                     let canStopAll = !list.active.isEmpty || list.hasLaunches
                     Button { list.stopAll() } label: {
@@ -1035,8 +1072,8 @@ private struct CollapsedSidebarRail: View {
                     .pointerCursor(canStopAll)
                     .disabled(!canStopAll)
                     .opacity(canStopAll ? 1 : 0.42)
-                    .help("全部停止")
-                    .accessibilityLabel("全部停止")
+                    .help(L("全部停止", "Stop All"))
+                    .accessibilityLabel(L("全部停止", "Stop All"))
                 }
             }
             .padding(.horizontal, 8)
@@ -1048,6 +1085,7 @@ private struct CollapsedSidebarRail: View {
 private struct CollapsedGroupTile: View {
     let group: ServiceGroup
     @ObservedObject var list: ServiceList
+    @ObservedObject private var lang = AppLanguage.shared
     let onExpandSidebar: () -> Void
     @ViewState private var hovered = false
 
@@ -1057,7 +1095,7 @@ private struct CollapsedGroupTile: View {
     private var isRunningOrLaunching: Bool { active > 0 || run != nil }
     private var containsSelection: Bool { members.contains { $0.id == list.selection } }
     private var initial: String {
-        group.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "?"
+        group.displayName.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "?"
     }
     private var hasStarting: Bool { members.contains(where: { $0.phase == .starting }) || (run != nil && run?.failure == nil) }
     private var dotColor: Color {
@@ -1069,6 +1107,7 @@ private struct CollapsedGroupTile: View {
     private var canToggle: Bool { !members.isEmpty || isRunningOrLaunching }
 
     var body: some View {
+        let _ = lang.isEnglish
         VStack(spacing: 0) {
             Button {
                 selectGroupService()
@@ -1097,9 +1136,11 @@ private struct CollapsedGroupTile: View {
             .pointerCursor(!members.isEmpty)
             .disabled(members.isEmpty)
             .help(members.isEmpty
-                  ? "\(group.name)（暂无服务）"
-                  : "\(group.name)（\(active)/\(members.count) 运行中）\n点击切换查看组内服务")
-            .accessibilityLabel("\(group.name)，\(active)/\(members.count) 运行中")
+                  ? L("\(group.displayName)（暂无服务）", "\(group.displayName) (No services)")
+                  : L("\(group.displayName)（\(active)/\(members.count) 运行中）\n点击切换查看组内服务",
+                      "\(group.displayName) (\(active)/\(members.count) active)\nClick to cycle services in group"))
+            .accessibilityLabel(L("\(group.displayName)，\(active)/\(members.count) 运行中",
+                                  "\(group.displayName), \(active)/\(members.count) active"))
 
             Rectangle().fill(Color(hex: 0xE7EDF6)).frame(height: 1).padding(.horizontal, 6)
 
@@ -1121,8 +1162,10 @@ private struct CollapsedGroupTile: View {
             .pointerCursor(canToggle)
             .disabled(!canToggle)
             .opacity(canToggle ? 1 : 0.35)
-            .help(isRunningOrLaunching ? "停止「\(group.name)」" : "启动「\(group.name)」")
-            .accessibilityLabel((isRunningOrLaunching ? "停止 " : "启动 ") + group.name)
+            .help(isRunningOrLaunching
+                  ? L("停止「\(group.displayName)」", "Stop \"\(group.displayName)\"")
+                  : L("启动「\(group.displayName)」", "Start \"\(group.displayName)\""))
+            .accessibilityLabel((isRunningOrLaunching ? L("停止 ", "Stop ") : L("启动 ", "Start ")) + group.displayName)
         }
         .frame(width: 54)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 11, style: .continuous))

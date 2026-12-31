@@ -82,8 +82,10 @@ func testGroups(_ folder: URL) throws {
     a.timeout = 1
     try list.saveGroup(a)
     list.startGroup(a.id)
-    try require(waitFor(list) { list.launch(in: a.id)?.failure?.contains("超时") == true } &&
-                !second.active && first.active, "timeout or command was matched as output")
+    try require(waitFor(list) {
+        let reason = list.launch(in: a.id)?.failure ?? ""
+        return reason.contains("超时") || reason.contains("timed out")
+    } && !second.active && first.active, "timeout or command was matched as output")
     let timedOut = first.pid
     list.resume(a.id, skipping: false)
     try require(first.pid == timedOut && list.launch(in: a.id)?.failure == nil, "retry created duplicate process")
@@ -230,4 +232,29 @@ func testJavaSupport(_ folder: URL) throws {
     try require(manual.address?.port == 19090 && manual.phase == .starting,
                 "manual port priority / starting wrong: \(String(describing: manual.address)) \(manual.phase)")
     print("PASS  JAR 直选与目录探测、启动中→运行中状态切换、手动端口优先与首个 HTTP 端口识别")
+}
+
+func testLocalization() throws {
+    let original = AppLanguage.shared.preference
+    defer { AppLanguage.shared.preference = original }
+
+    AppLanguage.shared.preference = .english
+    try require(AppLanguage.shared.isEnglish &&
+                ServiceGroup.ungrouped.displayName == "Ungrouped" &&
+                ServiceGroup.ungrouped.name == "未分组" &&
+                Phase.starting.title == "Starting" &&
+                LaunchMode.sequential.title == "Sequential" &&
+                Readiness.Kind.port.title == "Local TCP Port", "english localization")
+
+    AppLanguage.shared.preference = .chinese
+    try require(!AppLanguage.shared.isEnglish &&
+                ServiceGroup.ungrouped.displayName == "未分组" &&
+                Phase.starting.title == "启动中" &&
+                LaunchMode.sequential.title == "顺序启动" &&
+                Readiness.Kind.port.title == "本机端口", "chinese localization")
+
+    AppLanguage.shared.reset()
+    try require(AppLanguage.shared.preference == .system &&
+                UserDefaults.standard.string(forKey: AppLanguage.storageKey) == nil, "localization reset")
+    print("PASS  中英文实时切换、未分组显示兼容与跟随系统默认项")
 }

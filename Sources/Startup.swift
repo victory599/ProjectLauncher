@@ -3,7 +3,7 @@ import Network
 
 enum LaunchMode: String, Codable, CaseIterable {
     case concurrent, sequential
-    var title: String { self == .sequential ? "顺序启动" : "异步启动" }
+    var title: String { self == .sequential ? L("顺序启动", "Sequential") : L("异步启动", "Concurrent") }
 }
 
 struct ServiceGroup: Identifiable, Codable, Equatable {
@@ -15,6 +15,7 @@ struct ServiceGroup: Identifiable, Codable, Equatable {
     var timeout = 60
     var collapsed = false
     var isUngrouped: Bool { id == Self.ungrouped.id }
+    var displayName: String { isUngrouped ? L("未分组", "Ungrouped") : name }
 }
 
 struct Readiness: Codable, Equatable {
@@ -23,21 +24,26 @@ struct Readiness: Codable, Equatable {
 
         var title: String {
             switch self {
-            case .automatic: return "自动识别本地地址"
-            case .http: return "HTTP 健康检查"
-            case .port: return "本机端口"
-            case .keyword: return "日志关键字"
-            case .process: return "进程持续运行"
+            case .automatic: return L("自动识别本地地址", "Auto-detect Local URL")
+            case .http: return L("HTTP 健康检查", "HTTP Health Check")
+            case .port: return L("本机端口", "Local TCP Port")
+            case .keyword: return L("日志关键字", "Log Keyword")
+            case .process: return L("进程持续运行", "Process Uptime")
             }
         }
 
         var help: String {
             switch self {
-            case .automatic: return "从输出中识别本地地址，等待首页返回 HTTP 2xx 或 3xx。"
-            case .http: return "请求本机健康检查地址，等待 HTTP 2xx 或 3xx。"
-            case .port: return "等待本机 TCP 端口接受连接，请确保端口未被其他程序占用。"
-            case .keyword: return "在本次启动的实际输出中匹配文字，区分大小写。"
-            case .process: return "进程持续运行 1 秒后继续，适合没有其他就绪信号的服务。"
+            case .automatic: return L("从输出中识别本地地址，等待首页返回 HTTP 2xx 或 3xx。",
+                                      "Detects a local URL from output and waits for HTTP 2xx/3xx at /.")
+            case .http: return L("请求本机健康检查地址，等待 HTTP 2xx 或 3xx。",
+                                 "Sends a GET request to the local health URL and waits for HTTP 2xx/3xx.")
+            case .port: return L("等待本机 TCP 端口接受连接，请确保端口未被其他程序占用。",
+                                 "Waits until the local TCP port accepts connections. Make sure nothing else uses it.")
+            case .keyword: return L("在本次启动的实际输出中匹配文字，区分大小写。",
+                                    "Matches case-sensitive text in the current process output.")
+            case .process: return L("进程持续运行 1 秒后继续，适合没有其他就绪信号的服务。",
+                                    "Marks ready after the process stays alive for 1 second.")
             }
         }
     }
@@ -55,9 +61,13 @@ struct Readiness: Codable, Equatable {
 
     var issue: String? {
         switch kind {
-        case .http where Self.localURL(value) == nil: return "请填写本机 HTTP 或 HTTPS 地址，如 http://localhost:8080/health"
-        case .port where !(1...65535).contains(Int(value) ?? 0): return "端口范围为 1–65535"
-        case .keyword where value.isEmpty: return "请填写能表示服务就绪的日志关键字"
+        case .http where Self.localURL(value) == nil:
+            return L("请填写本机 HTTP 或 HTTPS 地址，如 http://localhost:8080/health",
+                     "Enter a local HTTP/HTTPS URL, e.g. http://localhost:8080/health")
+        case .port where !(1...65535).contains(Int(value) ?? 0):
+            return L("端口范围为 1–65535", "Port must be between 1 and 65535")
+        case .keyword where value.isEmpty:
+            return L("请填写能表示服务就绪的日志关键字", "Enter a log keyword that indicates readiness")
         default: return nil
         }
     }
@@ -204,7 +214,7 @@ final class GroupLaunch {
                 startedWaiting = now
             }
             guard service.phase == .starting || service.phase == .running else {
-                pause(service.phase == .failed ? "启动失败" : "就绪前已退出")
+                pause(service.phase == .failed ? L("启动失败", "Failed to start") : L("就绪前已退出", "Exited before ready"))
                 return
             }
             service.pollReadiness(now: now)
@@ -215,7 +225,7 @@ final class GroupLaunch {
                 continue
             }
             if let start = startedWaiting, now - start >= Double(group.timeout) {
-                pause("等待就绪超时（\(group.timeout) 秒）")
+                pause(L("等待就绪超时（\(group.timeout) 秒）", "Readiness timed out (\(group.timeout)s)"))
             }
             return
         }

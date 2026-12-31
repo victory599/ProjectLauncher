@@ -410,7 +410,7 @@ struct DragGrip: View {
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .pointerCursor()
-        .help("按住拖动调整顺序")
+        .help(L("按住拖动调整顺序", "Drag to reorder"))
     }
 }
 

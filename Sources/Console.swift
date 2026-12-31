@@ -29,7 +29,7 @@ struct TerminalText: NSViewRepresentable {
         view.textContainer?.widthTracksTextView = true
         view.isHorizontallyResizable = false
         view.usesFindBar = true
-        view.setAccessibilityLabel("终端输出")
+        view.setAccessibilityLabel(L("终端输出", "Console Output"))
         return scroll
     }
 
@@ -65,7 +65,7 @@ struct TerminalText: NSViewRepresentable {
                 } else if line.contains("ready in") || (line.contains("Started ") && line.contains(" seconds")) {
                     color = .init(red: 0.37, green: 0.87, blue: 0.67, alpha: 1)
                 }
-                else if line.localizedCaseInsensitiveContains("error") || line.contains("失败") || line.contains("ERR_") {
+                else if line.localizedCaseInsensitiveContains("error") || line.contains("失败") || line.contains("Failed") || line.contains("ERR_") {
                     color = .init(red: 1, green: 0.53, blue: 0.54, alpha: 1)
                 } else if line.localizedCaseInsensitiveContains("warn") { color = .systemYellow }
                 else { color = nil }
@@ -84,13 +84,15 @@ struct TerminalText: NSViewRepresentable {
 
 struct Console: View {
     @ObservedObject var service: Service
+    @ObservedObject private var lang = AppLanguage.shared
     @ViewState private var copied = false
 
     var body: some View {
+        let _ = lang.isEnglish
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "terminal").font(.system(size: 15))
-                Text("终端输出").font(.system(size: 13, weight: .medium))
+                Text(L("终端输出", "Console Output")).font(.system(size: 13, weight: .medium))
                 if let pid = service.pid {
                     Text("PID \(String(pid))").font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(hex: 0x94A3B8))
                 }
@@ -102,12 +104,12 @@ struct Console: View {
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
-                    Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
-                }.pointerCursor(hasLog).disabled(!hasLog).opacity(hasLog || copied ? 1 : 0.42).help("复制全部输出")
+                    Label(copied ? L("已复制", "Copied") : L("复制", "Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                }.pointerCursor(hasLog).disabled(!hasLog).opacity(hasLog || copied ? 1 : 0.42).help(L("复制全部输出", "Copy all output"))
                 Rectangle().fill(.white.opacity(0.15)).frame(width: 1, height: 13)
                 Button { service.clear() } label: {
-                    Label("清空日志", systemImage: "eraser")
-                }.pointerCursor(hasLog).disabled(!hasLog).opacity(hasLog ? 1 : 0.42).help("清空当前服务的输出")
+                    Label(L("清空日志", "Clear"), systemImage: "eraser")
+                }.pointerCursor(hasLog).disabled(!hasLog).opacity(hasLog ? 1 : 0.42).help(L("清空当前服务的输出", "Clear output for this service"))
             }
             .buttonStyle(.plain).font(.system(size: 12))
             .foregroundStyle(Color(hex: 0xD4DFEC))
@@ -120,9 +122,9 @@ struct Console: View {
                     VStack(spacing: 12) {
                         Image(systemName: "chevron.left.forwardslash.chevron.right")
                             .font(.system(size: 31, weight: .medium)).foregroundStyle(Color(hex: 0x7394B8))
-                        Text(service.active ? "等待新的输出" : "等待启动")
+                        Text(service.active ? L("等待新的输出", "Waiting for output") : L("等待启动", "Ready to start"))
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Color(hex: 0xDEEBF9))
-                        Text(service.active ? "新的日志会显示在这里" : "点击「启动服务」或按 ⌘R")
+                        Text(service.active ? L("新的日志会显示在这里", "New logs will appear here") : L("点击「启动服务」或按 ⌘R", "Click Start or press ⌘R"))
                             .font(.system(size: 13)).foregroundStyle(Color(hex: 0x94A9C2))
                     }.allowsHitTesting(false)
                 }
@@ -132,7 +134,7 @@ struct Console: View {
                 Text("$").foregroundStyle(Color(hex: 0x65D9B0))
                 Text(service.config.command).lineLimit(1).truncationMode(.middle).help(service.config.command)
                 Spacer()
-                Toggle("自动滚动", isOn: $service.follow).toggleStyle(.switch).controlSize(.mini)
+                Toggle(L("自动滚动", "Auto-scroll"), isOn: $service.follow).toggleStyle(.switch).controlSize(.mini)
                     .font(.system(size: 12)).fixedSize().pointerCursor()
             }
             .font(.system(size: 12, design: .monospaced))
