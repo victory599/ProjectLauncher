@@ -20,7 +20,7 @@
 
 ```sh
 ./build.sh
-open build/项目启动器.app
+open "build/Project Launcher.app"
 ```
 
 > 构建脚本会自动完成本机临时签名（不会自动复制到 `/Applications`），可通过 `BUILD_DIR` 指定输出目录。

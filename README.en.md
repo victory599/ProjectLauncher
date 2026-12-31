@@ -20,7 +20,7 @@ Requires **macOS 14+** and **Xcode Command Line Tools** (with `swiftc`):
 
 ```sh
 ./build.sh
-open build/项目启动器.app
+open "build/Project Launcher.app"
 ```
 
 > The script applies an ad hoc signature and builds into `build/` (override with `BUILD_DIR`) without installing into `/Applications`.

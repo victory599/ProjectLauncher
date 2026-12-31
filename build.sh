@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 output="${BUILD_DIR:-$PWD/build}"
-name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' Info.plist)
+name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' Info.plist)
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' Info.plist)
 app="$output/$name.app"
 contents="$app/Contents"
