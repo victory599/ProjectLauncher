@@ -105,7 +105,7 @@ struct ReadinessEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("顺序启动时的就绪条件", selection: Binding(get: { kind }, set: { next in
+            Picker("就绪判断方式", selection: Binding(get: { kind }, set: { next in
                 if kind != next { draft.readiness = Readiness(kind: next) }
             })) {
                 ForEach(Readiness.Kind.allCases, id: \.self) { option in Text(option.title).tag(option) }

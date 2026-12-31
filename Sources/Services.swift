@@ -200,6 +200,7 @@ enum ProjectDetector {
 
 enum Phase: String {
     case stopped = "已停止"
+    case starting = "启动中"
     case running = "运行中"
     case stopping = "停止中"
     case failed = "运行失败"
@@ -215,9 +216,13 @@ final class Service: ObservableObject, Identifiable {
     var pid: pid_t? { process?.pid }
     var active: Bool { process != nil }
     @Published private(set) var ready = false
+    var sequentialWaiting = false
     private(set) var startedAt: TimeInterval = 0
     private(set) var keywordSeen = false
     private var keywordTail = ""
+    private var startupCompletedLog = false
+    private var lastOutputAt: TimeInterval = 0
+    private var probe: LocalProbe?
     private var process: Command?
     private var restartRequested = false
     private var partialLine = ""
@@ -234,8 +239,11 @@ final class Service: ObservableObject, Identifiable {
     func start() {
         guard !active else { return }
         clear()
+        probe?.cancel()
+        probe = nil
         keywordSeen = false
         keywordTail = ""
+        startupCompletedLog = false
         ready = false
         follow = true
         address = nil
@@ -246,7 +254,8 @@ final class Service: ObservableObject, Identifiable {
             }
             process = try Command(directory: config.directory, command: config.command)
             startedAt = ProcessInfo.processInfo.systemUptime
-            phase = .running
+            lastOutputAt = startedAt
+            phase = .starting
             address = config.explicitAddress
         } catch {
             phase = .failed
@@ -255,12 +264,19 @@ final class Service: ObservableObject, Identifiable {
     }
 
     func markReady() {
-        if phase == .running { ready = true }
+        guard phase == .starting || phase == .running else { return }
+        ready = true
+        phase = .running
+        probe?.cancel()
+        probe = nil
     }
 
     func stop(restart: Bool = false) {
         restartRequested = restart
         guard let process, phase != .stopping else { return }
+        probe?.cancel()
+        probe = nil
+        sequentialWaiting = false
         ready = false
         phase = .stopping
         process.stop()
@@ -276,16 +292,55 @@ final class Service: ObservableObject, Identifiable {
         guard let process else { return }
         let (output, code) = process.poll()
         if !output.isEmpty { receive(output) }
-        guard let code else { return }
-        let wasStopped = phase == .stopping
-        self.process = nil
-        ready = false
-        address = nil
-        phase = wasStopped || code == 0 ? .stopped : .failed
-        append(wasStopped ? "\n服务已停止\n" : "\n进程已退出，退出码 \(code)\n")
-        if restartRequested {
-            restartRequested = false
-            start()
+        if let code {
+            let wasStopped = phase == .stopping
+            probe?.cancel()
+            probe = nil
+            sequentialWaiting = false
+            self.process = nil
+            ready = false
+            address = nil
+            phase = wasStopped || code == 0 ? .stopped : .failed
+            append(wasStopped ? "\n服务已停止\n" : "\n进程已退出，退出码 \(code)\n")
+            if restartRequested {
+                restartRequested = false
+                start()
+            }
+            return
+        }
+        if phase == .starting {
+            pollReadiness(now: ProcessInfo.processInfo.systemUptime)
+        }
+    }
+
+    func pollReadiness(now: TimeInterval) {
+        guard active, phase == .starting || (sequentialWaiting && !ready) else { return }
+        let check = config.readiness ?? Readiness()
+        switch check.kind {
+        case .keyword:
+            if keywordSeen { markReady() }
+        case .process:
+            if now - startedAt >= 1 { markReady() }
+        case .http, .port:
+            if probe == nil { probe = LocalProbe() }
+            probe?.poll(check, address: address, now: now)
+            if probe?.succeeded == true { markReady() }
+        case .automatic:
+            if address != nil {
+                if probe == nil { probe = LocalProbe() }
+                probe?.poll(check, address: address, now: now)
+                if probe?.succeeded == true {
+                    markReady()
+                } else if !sequentialWaiting && (probe?.responded == true || startupCompletedLog) {
+                    // 非顺序等待时，若 HTTP 服务已响应（如 API 根路径返回 401/404）或已输出启动完成日志，转为运行中
+                    phase = .running
+                    probe?.cancel()
+                    probe = nil
+                }
+            } else if !sequentialWaiting && (startupCompletedLog || (now - startedAt >= 2 && now - lastOutputAt >= 4)) {
+                // 非 HTTP 类命令行服务无本地地址，输出稳定后转为运行中，避免长期停留在启动中
+                phase = .running
+            }
         }
     }
 
@@ -302,6 +357,7 @@ final class Service: ObservableObject, Identifiable {
                                               with: "", options: .regularExpression)
         }
         text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        lastOutputAt = ProcessInfo.processInfo.systemUptime
         append(text)
 
         // 只匹配进程输出，避免把启动命令中出现的关键字当作就绪信号
@@ -314,8 +370,12 @@ final class Service: ObservableObject, Identifiable {
         // 从服务输出中读取实际监听的本地地址（若用户已手动指定端口或 HTTP 地址，则以用户配置为最高优先级）
         let lines = (partialLine + text).components(separatedBy: "\n")
         partialLine = String((lines.last ?? "").suffix(2048))
-        guard config.explicitAddress == nil else { return }
         for line in lines.dropLast() {
+            if !startupCompletedLog,
+               line.contains("ready in") || (line.contains("Started ") && line.contains(" seconds")) {
+                startupCompletedLog = true
+            }
+            guard config.explicitAddress == nil else { continue }
             if line.contains("http") && (address == nil || line.contains("Local:")) {
                 if let match = Self.addressPattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                    let range = Range(match.range, in: line),

@@ -91,7 +91,7 @@ func testGroups(_ folder: URL) throws {
     list.resume(a.id, skipping: true)
     try require(waitFor(list) { second.ready && !list.hasLaunches } && first.active, "skip must preserve processes")
     list.startGroup(a.id, restart: true)
-    try require(waitFor(list) { first.phase == .running && !second.active }, "restarting group")
+    try require(waitFor(list) { first.phase == .starting && !second.active }, "restarting group")
     list.cancelLaunch(a.id)
     try require(!list.hasLaunches && first.active && !second.active, "cancel startup must preserve running service")
     list.startGroup(a.id)
@@ -191,6 +191,8 @@ func testJavaSupport(_ folder: URL) throws {
         echo "Netty started on port 20880"
         echo "Tomcat started on port(s): 8081 (http) with context path '/mall'"
         echo "Tomcat started on port(s): 18081 (http) with context path ''"
+        sleep .2
+        echo "Started MallApplication in 1.2 seconds"
         sleep 40
         """
     )
@@ -203,18 +205,29 @@ func testJavaSupport(_ folder: URL) throws {
         """,
         readiness: Readiness(kind: .port, value: "19090")
     )
+    let keywordConfig = ServiceConfig(
+        name: "Keyword Boot",
+        directory: folder.path,
+        command: "sleep .25; echo READY_NOW; sleep 40",
+        readiness: Readiness(kind: .keyword, value: "READY_NOW")
+    )
     try list.save(guessedConfig)
     try list.save(manualConfig)
-    let guessed = list.services[0], manual = list.services[1]
+    try list.save(keywordConfig)
+    let guessed = list.services[0], manual = list.services[1], keyword = list.services[2]
     guessed.start()
     manual.start()
+    keyword.start()
+    try require(guessed.phase == .starting && manual.phase == .starting && keyword.phase == .starting,
+                "services should enter starting phase immediately")
     try require(waitFor(list) {
-        guessed.log.contains("\nTomcat started on port(s): 18081") &&
-        manual.log.contains("\nTomcat started on port 8080")
-    }, "java fake logs: \(guessed.log)")
+        guessed.phase == .running &&
+        manual.log.contains("\nTomcat started on port 8080") &&
+        keyword.phase == .running && keyword.ready
+    }, "java / starting transition logs: \(guessed.log)")
     try require(guessed.address?.absoluteString == "http://localhost:8081/mall",
                 "guessed java address wrong: \(String(describing: guessed.address))")
-    try require(manual.address?.port == 19090,
-                "manual port priority wrong: \(String(describing: manual.address))")
-    print("PASS  JAR 直选与目录探测、手动端口优先、Spring Boot 首个 HTTP 端口保守识别")
+    try require(manual.address?.port == 19090 && manual.phase == .starting,
+                "manual port priority / starting wrong: \(String(describing: manual.address)) \(manual.phase)")
+    print("PASS  JAR 直选与目录探测、启动中→运行中状态切换、手动端口优先与首个 HTTP 端口识别")
 }

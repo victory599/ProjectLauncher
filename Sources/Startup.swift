@@ -63,12 +63,13 @@ struct Readiness: Codable, Equatable {
     }
 }
 
-/// 检查只在顺序启动的当前步骤生效，异步结果由主线程读取
-private final class LocalProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+/// 本地就绪探测器，供单服务状态检测与顺序启动共用，异步结果由主线程读取
+final class LocalProbe: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var session: URLSession?
     private var connection: NWConnection?
     private var lastAttempt: TimeInterval = -.infinity
     private(set) var succeeded = false
+    private(set) var responded = false
 
     func poll(_ check: Readiness, address: URL?, now: TimeInterval) {
         if succeeded || now - lastAttempt < 0.6 { return }
@@ -85,7 +86,9 @@ private final class LocalProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
             client.stateUpdateHandler = { [weak self, weak client] state in
                 guard let self, let client, self.connection === client else { return }
                 switch state {
-                case .ready: self.succeeded = true
+                case .ready:
+                    self.succeeded = true
+                    self.responded = true
                 case .failed, .waiting, .cancelled: break
                 default: return
                 }
@@ -125,7 +128,8 @@ private final class LocalProbe: NSObject, URLSessionDataDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         if session === self.session, let code = (response as? HTTPURLResponse)?.statusCode {
-            succeeded = (200..<400).contains(code)
+            if (200..<500).contains(code) { responded = true }
+            if (200..<400).contains(code) { succeeded = true }
         }
         completionHandler(.cancel)
     }
@@ -150,7 +154,6 @@ final class GroupLaunch {
     private(set) var failure: String?
     private(set) var restarting: Bool
     private var startedWaiting: TimeInterval?
-    private var probe: LocalProbe?
     var current: Service? { index < members.count ? members[index] : nil }
     var finished: Bool { current == nil }
 
@@ -162,19 +165,19 @@ final class GroupLaunch {
     }
 
     func cancel() {
-        probe?.cancel()
-        probe = nil
+        members.forEach { $0.sequentialWaiting = false }
     }
 
     func resume(skipping: Bool) {
         guard failure != nil else { return }
+        current?.sequentialWaiting = false
         failure = nil
         startedWaiting = nil
         if skipping { index += 1 }
     }
 
     private func pause(_ reason: String) {
-        cancel()
+        current?.sequentialWaiting = false
         failure = reason
     }
 
@@ -197,25 +200,16 @@ final class GroupLaunch {
                     index += 1
                     continue
                 }
+                service.sequentialWaiting = true
                 startedWaiting = now
             }
-            guard service.phase == .running else {
+            guard service.phase == .starting || service.phase == .running else {
                 pause(service.phase == .failed ? "启动失败" : "就绪前已退出")
                 return
             }
-            let check = service.config.readiness ?? Readiness()
-            switch check.kind {
-            case .keyword:
-                if service.keywordSeen { service.markReady() }
-            case .process:
-                if now - service.startedAt >= 1 { service.markReady() }
-            case .automatic, .http, .port:
-                if probe == nil { probe = LocalProbe() }
-                probe?.poll(check, address: service.address, now: now)
-                if probe?.succeeded == true { service.markReady() }
-            }
+            service.pollReadiness(now: now)
             if service.ready {
-                cancel()
+                service.sequentialWaiting = false
                 index += 1
                 startedWaiting = nil
                 continue

@@ -18,13 +18,43 @@ extension Color {
 private extension Phase {
     var tint: Color {
         switch self {
+        case .starting: return .blueButton
         case .running: return Color(hex: 0x087C5B)
         case .stopped: return .muted
         case .stopping: return Color(hex: 0xAC650A)
         case .failed: return .danger
         }
     }
-    var dot: Color { self == .running ? Color(hex: 0x0DB684) : self == .stopped ? Color(hex: 0x94A2B3) : tint }
+    var dot: Color {
+        switch self {
+        case .starting: return .blueButton
+        case .running: return Color(hex: 0x0DB684)
+        case .stopped: return Color(hex: 0x94A2B3)
+        default: return tint
+        }
+    }
+}
+
+private struct StatusDot: View {
+    let color: Color
+    var size: CGFloat = 7
+    var pulsing = false
+    @ViewState private var expanded = false
+
+    var body: some View {
+        ZStack {
+            if pulsing {
+                Circle()
+                    .fill(color.opacity(expanded ? 0.14 : 0.42))
+                    .frame(width: size * (expanded ? 2.1 : 1.15), height: size * (expanded ? 2.1 : 1.15))
+                    .animation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true), value: expanded)
+                    .onAppear { expanded = true }
+                    .onDisappear { expanded = false }
+            }
+            Circle().fill(color).frame(width: size, height: size)
+        }
+        .frame(width: size, height: size)
+    }
 }
 
 struct ActionStyle: ButtonStyle {
@@ -159,8 +189,16 @@ struct Dashboard: View {
                         VStack(alignment: .leading, spacing: 16) {
                             Divider()
                             HStack {
-                                Circle().fill(list.active.isEmpty ? Phase.stopped.dot : Phase.running.dot).frame(width: 7, height: 7)
-                                Text("\(list.active.count) / \(list.services.count) 运行中")
+                                let startingCount = list.services.filter { $0.phase == .starting }.count
+                                let runningCount = list.services.filter { $0.phase == .running }.count
+                                StatusDot(
+                                    color: list.active.isEmpty ? Phase.stopped.dot : (runningCount > 0 ? Phase.running.dot : Phase.starting.dot),
+                                    size: 7,
+                                    pulsing: startingCount > 0
+                                )
+                                Text(startingCount > 0
+                                     ? "\(runningCount) 运行中 · \(startingCount) 启动中"
+                                     : "\(list.active.count) / \(list.services.count) 运行中")
                                     .font(.system(size: 12)).foregroundStyle(Color.muted)
                             }
                             HStack(spacing: 8) {
@@ -278,10 +316,22 @@ private struct ServiceDragPreviewRow: View {
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
     private var status: String {
         if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
-        if waiting { return "等待就绪" }
-        if service.ready { return "已就绪" }
+        if waiting { return service.phase == .starting ? "启动中" : "等待就绪" }
         if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) { return "排队中" }
         return service.phase.rawValue
+    }
+    private var dotColor: Color {
+        if waiting && run?.failure != nil { return .danger }
+        if waiting { return .blueButton }
+        return service.phase.dot
+    }
+    private var textColor: Color {
+        if waiting && run?.failure != nil { return .danger }
+        if waiting { return .blueButton }
+        return service.phase.tint
+    }
+    private var isPulsing: Bool {
+        (waiting && run?.failure == nil) || service.phase == .starting
     }
 
     var body: some View {
@@ -302,10 +352,9 @@ private struct ServiceDragPreviewRow: View {
                     .foregroundStyle(Color.ink)
                     .lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 5) {
-                    Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
-                        .frame(width: 6.5, height: 6.5)
+                    StatusDot(color: dotColor, size: 6.5, pulsing: isPulsing)
                     Text(status).font(.system(size: 11))
-                        .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
+                        .foregroundStyle(textColor)
                     if let port = service.address?.port {
                         Text("· " + String(port)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color.muted)
                     }
@@ -332,14 +381,26 @@ struct ServiceRow: View {
     private var waiting: Bool { run?.current?.id == service.id && run?.restarting == false }
     private var canToggle: Bool { service.phase != .stopping && (service.active || run == nil) }
     private var canDelete: Bool { !service.active && run == nil }
-    private var canRestart: Bool { service.phase == .running && run == nil }
+    private var canRestart: Bool { (service.phase == .starting || service.phase == .running) && run == nil }
     private var isBeingDragged: Bool { drag.activeItem == .service(service.id) }
     private var status: String {
         if waiting && run?.failure != nil { return service.active ? "未就绪 · 进程仍在运行" : service.phase.rawValue }
-        if waiting { return "等待就绪" }
-        if service.ready { return "已就绪" }
+        if waiting { return service.phase == .starting ? "启动中" : "等待就绪" }
         if !service.active, let run, run.members.dropFirst(run.index).contains(where: { $0.id == service.id }) { return "排队中" }
         return service.phase.rawValue
+    }
+    private var dotColor: Color {
+        if waiting && run?.failure != nil { return .danger }
+        if waiting { return .blueButton }
+        return service.phase.dot
+    }
+    private var textColor: Color {
+        if waiting && run?.failure != nil { return .danger }
+        if waiting { return .blueButton }
+        return service.phase.tint
+    }
+    private var isPulsing: Bool {
+        (waiting && run?.failure == nil) || service.phase == .starting
     }
 
     var body: some View {
@@ -363,10 +424,9 @@ struct ServiceRow: View {
                                 .foregroundStyle(selected ? Color(hex: 0x1647A8) : .ink)
                                 .lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 5) {
-                                Circle().fill(waiting ? (run?.failure == nil ? Color.orange : Color.danger) : service.phase.dot)
-                                    .frame(width: 6.5, height: 6.5)
+                                StatusDot(color: dotColor, size: 6.5, pulsing: isPulsing)
                                 Text(status).font(.system(size: 11))
-                                    .foregroundStyle(waiting && run?.failure != nil ? Color.danger : service.phase.tint)
+                                    .foregroundStyle(textColor)
                                 if let port = service.address?.port {
                                     Text("· " + String(port)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color.muted)
                                 }
@@ -413,7 +473,7 @@ struct ServiceRow: View {
                 .pointerCursor(canRestart)
                 .disabled(!canRestart)
                 .opacity(canRestart ? 1 : (hovered || selected ? 0.35 : 0.22))
-                .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "运行中可重启"))
+                .help(canRestart ? "重启 " + service.config.name : (run != nil ? "启动任务进行中，暂不可重启" : "启动中或运行中可重启"))
                 .accessibilityLabel("重启 " + service.config.name)
                 Button {
                     list.deleting = service.config
@@ -473,11 +533,12 @@ private struct ServiceDetail: View {
                 Text(service.config.name).font(.system(size: 24, weight: .semibold)).lineLimit(1)
                     .truncationMode(.middle).help(service.config.name)
                 HStack(spacing: 6) {
-                    Circle().fill(service.phase.dot).frame(width: 7, height: 7)
-                    Text(service.ready ? "已就绪" : service.phase.rawValue).font(.system(size: 12, weight: .medium))
+                    StatusDot(color: service.phase.dot, size: 7, pulsing: service.phase == .starting)
+                    Text(service.phase.rawValue).font(.system(size: 12, weight: .medium))
                 }.foregroundStyle(service.phase.tint).padding(.vertical, 5).padding(.horizontal, 10)
                     .background(service.phase.tint.opacity(0.10), in: Capsule()).fixedSize()
                 Spacer(minLength: 4)
+                let canRestart = (service.phase == .starting || service.phase == .running) && list.launch(in: service.config.groupKey) == nil
                 Button {
                     list.toggle(service)
                 } label: {
@@ -490,8 +551,8 @@ private struct ServiceDetail: View {
                 .disabled(service.phase == .stopping || (!service.active && list.launch(in: service.config.groupKey) != nil)).keyboardShortcut("r").help("启动或停止当前服务 (⌘R)")
                 Button { service.stop(restart: true) } label: {
                     HStack(spacing: 6) { Image(systemName: "arrow.clockwise"); Text("重启") }
-                }.buttonStyle(ActionStyle()).disabled(service.phase != .running || list.launch(in: service.config.groupKey) != nil).fixedSize()
-                    .help(service.phase == .running ? "重启当前服务" : "运行中可重启")
+                }.buttonStyle(ActionStyle()).disabled(!canRestart).fixedSize()
+                    .help(canRestart ? "重启当前服务" : "启动中或运行中可重启")
                 Rectangle().fill(Color(hex: 0xDCE3EE)).frame(width: 1, height: 20).padding(.horizontal, 2)
                 Button { list.editing = service.config } label: {
                     Image(systemName: "pencil").font(.system(size: 15))
@@ -928,15 +989,21 @@ private struct CollapsedSidebarRail: View {
 
             VStack(spacing: 10) {
                 Divider().padding(.horizontal, 4)
+                let startingCount = list.services.filter { $0.phase == .starting }.count
+                let runningCount = list.services.filter { $0.phase == .running }.count
                 HStack(spacing: 4) {
-                    Circle()
-                        .fill(list.active.isEmpty ? Phase.stopped.dot : Phase.running.dot)
-                        .frame(width: 6, height: 6)
+                    StatusDot(
+                        color: list.active.isEmpty ? Phase.stopped.dot : (runningCount > 0 ? Phase.running.dot : Phase.starting.dot),
+                        size: 6,
+                        pulsing: startingCount > 0
+                    )
                     Text("\(list.active.count)/\(list.services.count)")
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(Color.muted)
                 }
-                .help("\(list.active.count) / \(list.services.count) 运行中")
+                .help(startingCount > 0
+                      ? "\(runningCount) 运行中 · \(startingCount) 启动中"
+                      : "\(list.active.count) / \(list.services.count) 运行中")
 
                 HStack(spacing: 6) {
                     let canStartAll = list.active.count < list.services.count
@@ -992,9 +1059,10 @@ private struct CollapsedGroupTile: View {
     private var initial: String {
         group.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "?"
     }
+    private var hasStarting: Bool { members.contains(where: { $0.phase == .starting }) || (run != nil && run?.failure == nil) }
     private var dotColor: Color {
         if run?.failure != nil || members.contains(where: { $0.phase == .failed }) { return .danger }
-        if run != nil { return .orange }
+        if hasStarting { return .blueButton }
         if active > 0 { return Color(hex: 0x0DB684) }
         return Color(hex: 0x94A2B3)
     }
@@ -1016,9 +1084,7 @@ private struct CollapsedGroupTile: View {
                                     ? (containsSelection ? Color(hex: 0xDCE3EE) : Color(hex: 0xEDF0F5))
                                     : (containsSelection ? Color.blueButton : Color(hex: 0xE6EFFD)),
                                     in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 8, height: 8)
+                    StatusDot(color: dotColor, size: 8, pulsing: hasStarting)
                         .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
                         .offset(x: 2, y: -2)
                 }
