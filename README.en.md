@@ -4,6 +4,8 @@
 
 A native macOS app for managing local development services in one window (SwiftUI + AppKit, zero third-party runtime dependencies). Organize frontend dev servers, Java apps, and CLI services by group with live starting/running status, sequential startup, isolated logs, and a collapsible sidebar.
 
+![Project Launcher Main Window](./.github/screenshots/main-en.png)
+
 ## Highlights
 
 - **Frontend & Java ready**: Pick a project folder or directly select a `.jar` file to auto-detect `java -jar`, Maven, Gradle, or pnpm/npm/yarn/bun commands.
@@ -49,6 +51,8 @@ open build/项目启动器.app
 - **Deletion**: Stopped services can be removed directly from the sidebar row, detail toolbar, or right-click menu. Deleting a custom group requires its services to be stopped first and **removes the group together with its services from the launcher** (project files on disk stay intact).
 - **Live drag-and-drop**: Drag services or groups to smoothly preview and reorder in real time, including across groups or onto collapsed groups.
 - **Resize & collapse**: Drag the vertical divider to resize the sidebar (double-click to reset); press `⌘\` or click the sidebar button to toggle the compact rail with group initial badges and one-click group start/stop.
+
+![Collapsed Sidebar Rail](./.github/screenshots/collapsed-en.png)
 
 ### Startup Status, Group Launch & Readiness Checks
 
